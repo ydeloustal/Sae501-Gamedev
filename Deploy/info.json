@@ -1,0 +1,14 @@
+{
+  "name": "MeltOut",
+  "description": "King of the Hill 2 contre 2 avec classes. Bleus (J3 gauche + J4 droite) contre Rouges (J1 bas + J2 haut) : chaque équipe pilote UNE bougie à deux. Chaque joueur choisit sa classe (Déplacement : Tank, Magicien, Bandit ; Attaque : Guerrier, Mage, Assassin), puis tout le monde vote pour la carte : labyrinthe sans impasse (portails sur les murs, scies, murs fissurés) ou forêt (arbres qui brûlent, averses). Déplacement : gauche/droite = tourner, milieu = avancer. Attaque : gauche = poussée, milieu = défense, droite = attaque. Gauche + droite ensemble = capacité spéciale de la classe. Restez seuls dans la zone pour allumer la grande bougie active à votre couleur ; elle change de place tous les 100 points, 250 points pour gagner.",
+  "creator": "Yoan",
+  "year": 2026,
+  "type": "Combat / King of the Hill",
+  "players": "4",
+  "catchphrase": "Allumez la flamme !",
+  "config": {
+    "scoreType": "score",
+    "scoreUnit": "",
+    "scoreSort": "desc"
+  }
+}

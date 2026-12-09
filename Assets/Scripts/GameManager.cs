@@ -1,0 +1,543 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+
+/// <summary>
+/// Construit le monde par code, gère le déroulé (titre → briefing/prêts → compte à rebours → partie KotH → fin),
+/// le Switch, la pluie de cire, les popups et quelques utilitaires.
+/// Si un GameManager est déjà posé dans la scène, ses réglages (CombatSettings) sont utilisés tels quels.
+/// </summary>
+[DefaultExecutionOrder(-100)]
+public class GameManager : MonoBehaviour
+{
+    public enum Phase { Title, ClassSelect, MapSelect, Countdown, Playing, GameOver }
+
+    public static GameManager I;
+    static bool startInSelect;
+    static readonly int[] lastClass = new int[4];
+    static int lastMap;
+    static int forcedSeed;
+    static bool? shadowOverride;
+
+    public CombatSettings settings = new CombatSettings();
+
+    public Phase phase { get; private set; }
+    public float phaseTime { get; private set; }
+    public float matchTimeLeft;
+    public Team[] teams;
+    public PlayerSlot[] seats;
+    /// <summary>Choix de classe (index dans MoverClass ou FighterClass selon le rôle de la place) et validation.</summary>
+    public readonly int[] classChoice = new int[4];
+    public readonly bool[] classDone = new bool[4];
+    /// <summary>Vote de carte (0 = labyrinthe, 1 = forêt) et validation.</summary>
+    public readonly int[] mapChoice = new int[4];
+    public readonly bool[] mapDone = new bool[4];
+    public static readonly string[] MapNames = { "LABYRINTHE", "FORÊT" };
+    public Team winner;
+    public Maze maze;
+    public MapKind mapKind;
+    public Hill[] hills;
+    public int activeHill;
+    int firstHill;
+    public Hill hill => hills[activeHill];
+    public GameHUD hud;
+    public int seed;
+
+    float skyTimer, rainTimer;
+
+    public bool Playing => phase == Phase.Playing;
+    public static readonly Color Blue = new Color(0.3f, 0.6f, 1f);
+    public static readonly Color Red = new Color(1f, 0.35f, 0.3f);
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    static void Boot()
+    {
+        Ensure();
+        // RuntimeInitializeOnLoadMethod ne s'exécute qu'au premier chargement : on recrée aussi après un rechargement de scène
+        SceneManager.sceneLoaded -= OnSceneLoaded;
+        SceneManager.sceneLoaded += OnSceneLoaded;
+    }
+
+    static void OnSceneLoaded(Scene s, LoadSceneMode mode) => Ensure();
+
+    static void Ensure()
+    {
+        if (FindAnyObjectByType<GameManager>() == null)
+            new GameObject("GameManager").AddComponent<GameManager>();
+    }
+
+    public static void Reload(bool toSelect)
+    {
+        startInSelect = toSelect;
+        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+    }
+
+    void Awake()
+    {
+        I = this;
+        if (shadowOverride.HasValue) settings.shadows = shadowOverride.Value;
+        Shapes.Init();
+        BuildSeats();
+        phase = startInSelect ? Phase.ClassSelect : Phase.Title;
+        startInSelect = false;
+    }
+
+    // ---------- Construction ----------
+
+    /// <summary>Places, équipes et HUD : construits dès le lancement (la carte attend le vote).</summary>
+    void BuildSeats()
+    {
+        // Places à la table (cf. guide) : J1 bas B0-B2, J2 haut B6-B8, J3 gauche B3-B5, J4 droite B9-B11
+        var j1 = new PlayerSlot(0, 0, 1, 2);
+        var j2 = new PlayerSlot(1, 6, 7, 8);
+        var j3 = new PlayerSlot(2, 3, 4, 5);
+        var j4 = new PlayerSlot(3, 9, 10, 11);
+        seats = new[] { j1, j2, j3, j4 };
+        var blue = new Team(0, "BLEU", Blue, j3, j4);
+        var red = new Team(1, "ROUGE", Red, j1, j2);
+        teams = new[] { blue, red };
+        for (int i = 0; i < 4; i++) { classChoice[i] = lastClass[i]; mapChoice[i] = lastMap; }
+
+        SetupCamera();
+        SetupGlobalLight();
+        hud = new GameObject("HUD").AddComponent<GameHUD>();
+        hud.Build(this);
+    }
+
+    public bool IsMover(PlayerSlot s) => s.team.moverSlot == s;
+
+    /// <summary>Construit la carte choisie, les bougies (avec leurs classes) et tout le reste.</summary>
+    void BuildMap(MapKind kind)
+    {
+        seed = forcedSeed != 0 ? forcedSeed : settings.seed != 0 ? settings.seed : Random.Range(1, int.MaxValue);
+        forcedSeed = 0;
+        var rng = new System.Random(seed);
+        mapKind = kind;
+        Teleporter.ResetCooldowns();
+
+        maze = new GameObject("Maze").AddComponent<Maze>();
+        maze.Generate(settings, rng, mapKind);
+        maze.Build(settings, rng);
+        SetupCamera();
+
+        var blue = teams[0];
+        var red = teams[1];
+        int midRow = maze.rows / 2;
+        blue.spawn = maze.CellCenter(1, midRow);
+        blue.spawnFacing = 0f;
+        red.spawn = maze.CellCenter(maze.cols - 2, midRow);
+        red.spawnFacing = 180f;
+        foreach (var t in teams)
+        {
+            var go = new GameObject("Candle " + t.name);
+            t.candle = go.AddComponent<Candle>();
+            t.candle.Init(t);
+        }
+
+        // Deux points à capturer (bas et haut), un seul actif à la fois
+        hills = new Hill[maze.hillCenters.Length];
+        for (int i = 0; i < hills.Length; i++)
+        {
+            hills[i] = new GameObject("Hill " + i).AddComponent<Hill>();
+            hills[i].transform.position = maze.hillCenters[i];
+            hills[i].Init();
+        }
+        activeHill = firstHill = rng.Next(hills.Length);
+        for (int i = 0; i < hills.Length; i++) hills[i].SetActive(i == activeHill);
+
+        Physics2D.SyncTransforms();
+        var reserved = new List<Vector2> { blue.spawn, red.spawn };
+        if (mapKind == MapKind.Maze) BuildMazeFeatures(rng, reserved);
+        PlaceDecorCandles(rng, reserved);
+        rainTimer = Random.Range(settings.rainMinInterval * 0.4f, settings.rainMinInterval);
+
+        skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
+        matchTimeLeft = settings.matchDuration;
+    }
+
+    void SetupCamera()
+    {
+        var cam = Camera.main;
+        if (cam == null)
+        {
+            cam = new GameObject("Main Camera").AddComponent<Camera>();
+            cam.tag = "MainCamera";
+        }
+        cam.orthographic = true;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = Color.black;
+        cam.transform.position = new Vector3(0, 0, -10);
+        var data = cam.GetComponent<UniversalAdditionalCameraData>();
+        if (data != null)
+        {
+            data.renderPostProcessing = false;
+            data.antialiasing = AntialiasingMode.None;
+        }
+        // Bandes réservées aux HUD : haut/bas (J1/J2) et gauche/droite (J3/J4)
+        float hudFrac = GameHUD.BandPx / GameHUD.RefHeight;
+        float aspect = GameHUD.RefWidth / GameHUD.RefHeight;
+        Vector2 size = maze != null ? maze.WorldSize : new Vector2(44f, 26f);
+        float byHeight = size.y / 2f / (1f - 2f * hudFrac);
+        float sideFrac = GameHUD.BandPx / GameHUD.RefWidth;
+        float byWidth = size.x / 2f / aspect / (1f - 2f * sideFrac);
+        cam.orthographicSize = Mathf.Max(byHeight, byWidth);
+    }
+
+    void SetupGlobalLight()
+    {
+        Light2D global = null;
+        foreach (var l in FindObjectsByType<Light2D>(FindObjectsSortMode.None))
+            if (l.lightType == Light2D.LightType.Global) { global = l; break; }
+        if (global == null)
+        {
+            global = new GameObject("Global Light 2D").AddComponent<Light2D>();
+            global.lightType = Light2D.LightType.Global;
+        }
+        global.intensity = settings.ambientLight;
+        global.color = settings.ambientColor;
+    }
+
+    void BuildMazeFeatures(System.Random rng, List<Vector2> reserved)
+    {
+        // Téléporteurs muraux, reliés deux à deux
+        var tps = new List<Teleporter>();
+        for (int i = 0; i < maze.teleporterSpots.Count; i++)
+        {
+            var (pos, normal) = maze.teleporterSpots[i];
+            var tp = new GameObject("Teleporter " + i).AddComponent<Teleporter>();
+            tp.transform.position = pos;
+            tp.Init(normal, Teleporter.PairColors[(i / 2) % Teleporter.PairColors.Length]);
+            tps.Add(tp);
+            reserved.Add(pos + normal * 0.75f);
+        }
+        for (int i = 0; i + 1 < tps.Count; i += 2) Teleporter.Link(tps[i], tps[i + 1]);
+
+        // Scies qui vont d'un mur à l'autre (en miroir pour l'équité)
+        for (int i = 0; i < maze.sawRails.Count; i++)
+        {
+            var (ra, rb) = maze.sawRails[i];
+            var trap = new GameObject("Trap").AddComponent<Trap>();
+            trap.Init(ra, rb, (i / 2) * 0.37f);   // même phase pour une scie et son symétrique
+            reserved.Add((ra + rb) * 0.5f);
+        }
+    }
+
+    void PlaceDecorCandles(System.Random rng, List<Vector2> reserved)
+    {
+        var spots = new List<Vector2>();
+        int placed = 0;
+        for (int attempt = 0; attempt < 400 && placed < settings.decorCandlesPerSide; attempt++)
+        {
+            Vector2 p;
+            if (mapKind == MapKind.Maze)
+            {
+                if (!maze.CornerSpot(rng, out p)) continue;
+            }
+            else
+            {
+                // au pied des arbres
+                if (maze.trees.Count == 0) break;
+                var (tp, tr) = maze.trees[rng.Next(maze.trees.Count)];
+                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+                p = tp + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (tr + 0.35f);
+            }
+            if (p.x > -1f) continue;
+            if (mapKind == MapKind.Forest && WallAt(p, 0.12f)) continue;
+            bool ok = true;
+            foreach (var r in reserved) if ((p - r).magnitude < 1.2f) ok = false;
+            foreach (var h in maze.hillCenters) if ((p - h).magnitude < settings.hillRadius + 0.5f) ok = false;
+            foreach (var q in spots) if ((p - q).magnitude < 4f) ok = false;
+            if (!ok) continue;
+            spots.Add(p);
+            placed++;
+        }
+        foreach (var p in spots)
+            foreach (var q in new[] { p, new Vector2(-p.x, p.y) })
+            {
+                var d = new GameObject("DecorCandle").AddComponent<DecorCandle>();
+                d.transform.position = q;
+                d.Init();
+            }
+    }
+
+    // ---------- Déroulé ----------
+
+    void Update()
+    {
+        phaseTime += Time.deltaTime;
+        switch (phase)
+        {
+            case Phase.Title:
+                if (ArcadeInput.AnyDown)
+                {
+                    foreach (var st in seats) st.Lock();
+                    SetPhase(Phase.ClassSelect);
+                }
+                break;
+
+            case Phase.ClassSelect:
+                if (UpdateChoices(classChoice, classDone, 3))
+                {
+                    for (int i = 0; i < 4; i++) lastClass[i] = classChoice[i];
+                    foreach (var t in teams)
+                    {
+                        t.moverClass = (MoverClass)classChoice[t.moverSlot.seat];
+                        t.fighterClass = (FighterClass)classChoice[t.fighterSlot.seat];
+                    }
+                    foreach (var st in seats) st.Lock();
+                    SetPhase(Phase.MapSelect);
+                }
+                break;
+
+            case Phase.MapSelect:
+                if (UpdateChoices(mapChoice, mapDone, 2))
+                {
+                    // Majorité des votes ; égalité → tirage au sort
+                    int forest = 0;
+                    foreach (int v in mapChoice) if (v == 1) forest++;
+                    int pick = forest > 2 ? 1 : forest < 2 ? 0 : Random.Range(0, 2);
+                    lastMap = pick;
+                    BuildMap(pick == 0 ? MapKind.Maze : MapKind.Forest);
+                    foreach (var st in seats) st.Lock();
+                    SetPhase(Phase.Countdown);
+                }
+                break;
+
+            case Phase.Countdown:
+                if (phaseTime >= settings.countdown)
+                {
+                    foreach (var s in seats) s.Lock();   // pas d'action fantôme avec le bouton du « prêt »
+                    SetPhase(Phase.Playing);
+                }
+                break;
+
+            case Phase.Playing:
+                UpdateMatch();
+                break;
+
+            case Phase.GameOver:
+                if (phaseTime > settings.gameOverLock && ArcadeInput.AnyDown) Reload(toSelect: true);
+                break;
+        }
+
+#if UNITY_EDITOR
+        if (Input.GetKeyDown(KeyCode.F5)) { forcedSeed = Random.Range(1, int.MaxValue); Reload(phase != Phase.Title); }
+        if (Input.GetKeyDown(KeyCode.F6))
+        {
+            settings.shadows = !settings.shadows;
+            shadowOverride = settings.shadows;
+            if (hills != null)
+            {
+                foreach (var t in teams) t.candle.SetShadows(settings.shadows);
+                foreach (var h in hills) h.SetShadows(settings.shadows);
+            }
+            Debug.Log("Ombres 2D : " + settings.shadows);
+        }
+#endif
+    }
+
+    /// <summary>Sélection : Gauche / Droite = changer, Milieu = valider (Gauche/Droite après validation = revenir sur son choix).</summary>
+    bool UpdateChoices(int[] choice, bool[] done, int count)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            var st = seats[i];
+            int delta = (st.Down(0) ? -1 : 0) + (st.Down(2) ? 1 : 0);
+            if (delta != 0)
+            {
+                done[i] = false;
+                choice[i] = (choice[i] + delta + count) % count;
+            }
+            else if (st.Down(1)) done[i] = true;
+        }
+#if UNITY_EDITOR
+        if (Input.GetKeyDown(KeyCode.F1)) for (int i = 0; i < 4; i++) done[i] = true;
+#endif
+        return done[0] && done[1] && done[2] && done[3];
+    }
+
+    public static int LastMapVote => lastMap;
+
+    void SetPhase(Phase p)
+    {
+        phase = p;
+        phaseTime = 0f;
+    }
+
+    void UpdateMatch()
+    {
+        float dt = Time.deltaTime;
+        matchTimeLeft -= dt;
+
+        skyTimer -= dt;
+        if (skyTimer <= 0f)
+        {
+            skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
+            if (WaxBlob.SkyCount + SkyWaxDrop.Pending < settings.skyWaxMax) SpawnSkyDrop();
+        }
+
+        // Le point actif change tous les hillSwitchEvery points (cumulés des deux équipes)
+        int step = Mathf.FloorToInt((teams[0].score + teams[1].score) / Mathf.Max(1f, settings.hillSwitchEvery));
+        int want = (firstHill + step) % hills.Length;
+        if (hills.Length > 1 && want != activeHill) SwitchHill(want);
+
+        if (mapKind == MapKind.Forest)
+        {
+            rainTimer -= dt;
+            if (rainTimer <= 0f)
+            {
+                rainTimer = Random.Range(settings.rainMinInterval, settings.rainMaxInterval);
+                if (RainZone.All.Count < settings.rainMaxZones)
+                {
+                    RainZone.Spawn(settings, maze.WorldSize * 0.5f);
+                    hud.Announce("UNE AVERSE ARRIVE !", new Color(0.55f, 0.75f, 1f));
+                }
+            }
+        }
+
+        foreach (var t in teams)
+            if (t.score >= settings.scoreToWin) { EndMatch(t); return; }
+        if (matchTimeLeft <= 0f)
+        {
+            matchTimeLeft = 0f;
+            float b = teams[0].score, r = teams[1].score;
+            EndMatch(Mathf.Approximately(b, r) ? null : b > r ? teams[0] : teams[1]);
+        }
+    }
+
+    void SwitchHill(int idx)
+    {
+        hills[activeHill].SetActive(false);
+        activeHill = idx;
+        hills[activeHill].SetActive(true);
+        Popup(hills[activeHill].transform.position, "NOUVEAU POINT !", Hill.NeutralFlame, 1.5f);
+        hud.Announce("LE POINT SE DÉPLACE !", Hill.NeutralFlame);
+    }
+
+    /// <summary>La bougie est-elle sous une averse ? (forêt uniquement)</summary>
+    public bool InRain(Vector2 p) => mapKind == MapKind.Forest && RainZone.Any(p);
+
+    void EndMatch(Team w)
+    {
+        winner = w;
+        SetPhase(Phase.GameOver);
+        foreach (var t in teams) t.candle.combat.Interrupt();
+    }
+
+    // ---------- Cire ----------
+
+    void SpawnSkyDrop()
+    {
+        Vector2 p = RandomFloorPoint(avoidHill: true);
+        var d = new GameObject("SkyWaxDrop").AddComponent<SkyWaxDrop>();
+        d.transform.position = p;
+        d.Init();
+    }
+
+    public WaxBlob SpawnBlob(Vector2 pos, float heal, float size, WaxKind kind, Candle owner, float pickupDelay)
+    {
+        var b = new GameObject("Wax " + kind).AddComponent<WaxBlob>();
+        b.transform.position = pos;
+        b.Init(heal, size, kind, owner, pickupDelay);
+        return b;
+    }
+
+    public void OnWaxPicked(WaxBlob blob, Candle c)
+    {
+        c.Heal(blob.heal);
+        Popup(c.Pos, "+" + Mathf.RoundToInt(blob.heal), new Color(1f, 0.95f, 0.7f), 0.9f);
+    }
+
+    /// <summary>Gros coup : la cire tombe en éventail du côté de l'attaquant, en évitant les murs.</summary>
+    public void DropWaxFrom(Candle target, Vector2 towardAttacker, float totalHeal)
+    {
+        int n = totalHeal >= 10f ? 2 : 1;
+        float baseAngle = Mathf.Atan2(towardAttacker.y, towardAttacker.x) * Mathf.Rad2Deg;
+        for (int i = 0; i < n; i++)
+        {
+            float a = baseAngle + (n == 1 ? 0f : Mathf.Lerp(-settings.heavyWaxSpread, settings.heavyWaxSpread, i / (float)(n - 1)));
+            Vector2 dir = new Vector2(Mathf.Cos(a * Mathf.Deg2Rad), Mathf.Sin(a * Mathf.Deg2Rad));
+            Vector2 p = target.Pos;
+            foreach (float dist in new[] { 1.1f, 0.8f, 0.5f })
+            {
+                Vector2 q = target.Pos + dir * dist;
+                if (!WallAt(q, settings.heavyWaxSize * 0.5f)) { p = q; break; }
+            }
+            SpawnBlob(p, totalHeal / n, settings.heavyWaxSize, WaxKind.Normal, null, settings.waxPickupDelay);
+        }
+    }
+
+    static readonly List<RaycastHit2D> castHits = new();
+
+    /// <summary>Aucun obstacle (mur, arbre, grande bougie) entre a et b ? Les bougies listées sont ignorées.</summary>
+    public static bool ClearPath(Vector2 a, Vector2 b, float radius, Candle ignoreA = null, Candle ignoreB = null)
+    {
+        Vector2 d = b - a;
+        float len = d.magnitude;
+        if (len < 0.001f) return true;
+        castHits.Clear();
+        Physics2D.CircleCast(a, radius, d / len, ContactFilter2D.noFilter, castHits, len);
+        foreach (var h in castHits)
+        {
+            var c = h.collider;
+            if (c.isTrigger) continue;
+            if (c.attachedRigidbody != null) continue;   // bougies
+            return false;
+        }
+        return true;
+    }
+
+    static readonly List<Collider2D> overlap = new();
+
+    public static bool WallAt(Vector2 p, float radius)
+    {
+        overlap.Clear();
+        Physics2D.OverlapCircle(p, radius, ContactFilter2D.noFilter, overlap);
+        foreach (var c in overlap)
+            if (!c.isTrigger && c.attachedRigidbody == null) return true;
+        return false;
+    }
+
+    // ---------- Utilitaires ----------
+
+    float S_Radius => settings.radius + 0.1f;
+
+    public Team OtherTeam(Team t) => teams[1 - t.index];
+
+    public Vector2 RandomFloorPoint(bool avoidHill)
+    {
+        for (int i = 0; i < 40; i++)
+        {
+            Vector2 p = maze.floorTiles[Random.Range(0, maze.floorTiles.Count)];
+            if (avoidHill && (p - (Vector2)hill.transform.position).magnitude < 1.2f) continue;
+            if (InRain(p)) continue;
+            if (WallAt(p, 0.3f)) continue;
+            return p;
+        }
+        return maze.floorTiles[Random.Range(0, maze.floorTiles.Count)];
+    }
+
+    /// <summary>Téléportation du Magicien : loin de l'ennemi, mais en le gardant en vue (rien entre les deux).</summary>
+    public Vector2 TeleportPoint(Candle c)
+    {
+        Vector2 enemy = OtherTeam(c.team).candle.Pos;
+        Vector2 best = c.Pos;
+        float bestScore = -1f;
+        for (int i = 0; i < 80; i++)
+        {
+            Vector2 p = maze.floorTiles[Random.Range(0, maze.floorTiles.Count)];
+            bool nearHill = false;
+            foreach (var h in hills) if ((p - (Vector2)h.transform.position).magnitude < 1.2f) nearHill = true;
+            if (nearHill || WallAt(p, S_Radius) || InRain(p)) continue;
+            float d = (p - enemy).magnitude;
+            bool sight = ClearPath(p, enemy, 0.05f);
+            if (sight && d >= settings.magMinDistance) return p;
+            float score = d + (sight ? 100f : 0f);
+            if (score > bestScore) { bestScore = score; best = p; }
+        }
+        return best;
+    }
+
+    public void Popup(Vector2 worldPos, string text, Color color, float scale = 1f) => hud.Popup(worldPos, text, color, scale);
+}
