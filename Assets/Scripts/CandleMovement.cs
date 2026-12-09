@@ -48,7 +48,7 @@ public class CandleMovement : MonoBehaviour
     void FixedUpdate()
     {
         if (c.dead) { c.rb.linearVelocity = Vector2.zero; return; }
-        Vector2 v = c.KnockVelocity + c.DashVelocity;
+        Vector2 v = c.KnockVelocity + c.DashVelocity + c.LeapVelocity;
         if (c.CanMove) v += c.Dir * speedCmd;
         c.rb.linearVelocity = v;
     }

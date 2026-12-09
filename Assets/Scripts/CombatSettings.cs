@@ -73,6 +73,13 @@ public class CombatSettings
     public float tankDashTime = 0.3f;
     public float tankCooldown = 7f;
     public float tankPushedStun = 1f;
+    [Tooltip("Ennemi percuté par le dash : projeté (vitesse initiale) puis étourdi")]
+    public float tankRamSpeed = 18f;
+    public float tankRamKnockTime = 0.4f;
+    public float tankRamStun = 2f;
+    [Tooltip("Ennemi projeté qui percute un mur : étourdissement et dégâts")]
+    public float tankRamWallStun = 4f;
+    public float tankRamWallDamage = 15f;
 
     [Header("Déplacement : Magicien")]
     public float magHp = 100f;
@@ -91,6 +98,8 @@ public class CombatSettings
     public float banditDashMin = 2f;
     public float banditDashMax = 9f;
     public float banditDashSpeed = 30f;
+    [Tooltip("Préparation avant le dash dans le dos (s)")]
+    public float banditDashDelay = 1f;
     public float banditCooldown = 10f;
     public float banditPushedStun = 2f;
 
@@ -109,22 +118,26 @@ public class CombatSettings
     public float fireballSpeed = 9f;
     [Tooltip("Durée d'un lancer de boule de feu (s)")]
     public float fireballCycle = 0.9f;
-    public float fireballRadius = 0.22f;
+    public float fireballRadius = 0.32f;
     public float fireballRange = 14f;
     public float gustSpeed = 14f;
     public float gustTime = 0.25f;
     public float gustCooldown = 3f;
     public AttackDef wind = new AttackDef("Rafale de vent", 0, 0.10f, 0.12f, 0.40f, new Vector2(1.3f, 2.2f), 1.35f, 13);
     public float boltRange = 14f;
-    public float boltStun = 1f;
+    public float boltStun = 3f;
     public float boltWindup = 0.25f;
     public float boltCooldown = 9f;
 
     [Header("Attaque : Assassin")]
-    public AttackDef dagger = new AttackDef("Coup de dague", 4, 0.05f, 0.07f, 0.18f, new Vector2(0.72f, 0.64f), 0.56f, 1.5f);
+    public AttackDef dagger = new AttackDef("Coup de dague", 5, 0.05f, 0.07f, 0.18f, new Vector2(0.72f, 0.64f), 0.56f, 1.5f);
     public float backstabMult = 1.5f;
+    [Tooltip("Recharge du coup bas (remplace pushCooldown pour l'Assassin)")]
+    public float lowBlowCooldown = 3f;
+    [Tooltip("Coup bas dans le dos : étourdissement")]
+    public float lowBlowBackStun = 1f;
     public AttackDef lowBlow = new AttackDef("Coup bas", 0, 0.05f, 0.10f, 0.35f, new Vector2(1.1f, 0.8f), 0.7f, 12);
-    public float parryWindow = 0.4f;
+    public float parryWindow = 0.1f;
     public float parryCooldown = 1.5f;
     public float parryBoost = 2f;
     public AttackDef markStrike = new AttackDef("Marque", 4, 0.12f, 0.10f, 0.40f, new Vector2(0.9f, 0.8f), 0.65f, 2);
@@ -132,6 +145,19 @@ public class CombatSettings
     public float markDamageMult = 1.5f;
     public float markLifesteal = 0.5f;
     public float assCooldown = 12f;
+
+    [Header("Attaque chargée (maintenir l'attaque principale)")]
+    public float warChargeTime = 1.5f;
+    public float warSpinDamage = 15f;
+    public float warSpinRadius = 1.5f;
+    public float warSpinKnockback = 7f;
+    public float assChargeTime = 1.5f;
+    public float assLeapDistance = 4f;
+    public float assLeapSpeed = 16f;
+    public float assLeapDamage = 10f;
+    public float mageChargeTime = 1f;
+    public float bigFireballDamage = 15f;
+    public float bigFireballRadius = 0.6f;
 
     [Header("Pluie de cire")]
     public float skyWaxMinInterval = 6f;

@@ -54,6 +54,15 @@ public class BreakableWall : MonoBehaviour
         else Refresh();
     }
 
+    /// <summary>Démolition instantanée (dash du Tank). Retourne vrai si le mur était encore debout.</summary>
+    public bool Demolish()
+    {
+        if (hp <= 0) return false;
+        hp = 0;
+        Break();
+        return true;
+    }
+
     void Refresh()
     {
         float f = hp / (float)maxHp;   // 1 = intact
@@ -69,6 +78,7 @@ public class BreakableWall : MonoBehaviour
 
     void Break()
     {
+        GetComponent<Collider2D>().enabled = false;   // libère le passage tout de suite (Destroy n'agit qu'en fin de frame)
         maze.OpenTiles(a, b);
         var gm = GameManager.I;
         gm.Popup(transform.position, "MUR DÉTRUIT", new Color(0.9f, 0.75f, 0.55f), 1.1f);

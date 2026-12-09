@@ -433,6 +433,8 @@ public class SeatHUD
         else if (c.Stunned) status = "ÉTOURDI";
         else if (c.mobility == Candle.Mobility.MagCharge) status = $"TÉLÉPORTATION  {Mathf.CeilToInt(c.mobilityTimer)} s";
         else if (c.mobility == Candle.Mobility.TankDash) status = "DASH : IMMUNISÉ";
+        else if (c.mobility == Candle.Mobility.BanditWindup) status = "DASH DANS LE DOS…";
+        else if (!mover && cb.Charged) status = "ATTAQUE CHARGÉE : RELÂCHER";
         else if (cb.Boosted) status = $"RAGE  {Mathf.CeilToInt(cb.boostTimer)} s";
         else if (cb.hitMult > 1f) status = "PROCHAIN COUP x2";
         else if (enemy.candle.markTimer > 0f && enemy.candle.markedBy == c) status = $"ENNEMI MARQUÉ  {Mathf.CeilToInt(enemy.candle.markTimer)} s";
@@ -457,25 +459,29 @@ public class SeatHUD
             float busy = cb.Attacking ? cb.AttackRemaining : 0f;
             bool pushing = cb.Attacking && cb.CurrentAttack == AttackKind.Push;
             bool striking = cb.Attacking && cb.CurrentAttack != AttackKind.Push;
-            float pushFill = Mathf.Max(busy, cb.pushCd / S.pushCooldown);
+            float pushFill = Mathf.Max(busy, cb.pushCd / cb.PushMax);
+            // Charge de l'attaque principale : le cadran se vide à mesure que la charge monte
+            float cf = cb.ChargeFrac;
+            float mainFill = cf > 0f ? 1f - cf : busy;
+            Color mainBg = cb.Charged ? Gold : striking || cf > 0f ? Active : ready;
             switch (team.fighterClass)
             {
                 case FighterClass.Guerrier:
                     SetSlot(0, "kick", "COUP DE PIED", pushing ? Active : ready, pushFill, can);
                     SetSlot(1, "block", "BOUCLIER", cb.blocking ? Active : ready, busy, can);
-                    SetSlot(2, "axe", cb.Boosted ? "HACHE (RAGE)" : "HACHE", striking ? Active : ready, busy, can);
+                    SetSlot(2, "axe", cb.Charged ? "TOURBILLON !" : cb.Boosted ? "HACHE (RAGE)" : "HACHE", mainBg, mainFill, can);
                     SetSlot(3, "boost", "RAGE", cb.Boosted ? Active : (cb.specialCd > 0 ? Dim : ready), cb.specialCd / cb.SpecialMax, can);
                     break;
                 case FighterClass.Mage:
                     SetSlot(0, "wind", "RAFALE", pushing ? Active : ready, pushFill, can);
                     SetSlot(1, "gust", "BOURRASQUE", cb.utilCd > 0 ? Dim : ready, cb.utilCd / cb.UtilMax, can);
-                    SetSlot(2, "fireball", "BOULE DE FEU", striking ? Active : ready, busy, can);
+                    SetSlot(2, "fireball", cb.Charged ? "GROSSE BOULE !" : "BOULE DE FEU", mainBg, mainFill, can);
                     SetSlot(3, "bolt", "FOUDRE", cb.specialCd > 0 ? Dim : ready, cb.specialCd / cb.SpecialMax, can);
                     break;
                 default:
                     SetSlot(0, "kick", "COUP BAS", pushing ? Active : ready, pushFill, can);
                     SetSlot(1, "parry", "CONTRE", cb.Parrying ? Active : (cb.utilCd > 0 ? Dim : ready), cb.utilCd / cb.UtilMax, can);
-                    SetSlot(2, "dagger", cb.hitMult > 1f ? "DAGUE x2" : "DAGUE", striking ? Active : ready, busy, can);
+                    SetSlot(2, "dagger", cb.Charged ? "BOND !" : cb.hitMult > 1f ? "DAGUE x2" : "DAGUE", mainBg, mainFill, can);
                     SetSlot(3, "mark", "MARQUE", cb.specialCd > 0 ? Dim : ready, cb.specialCd / cb.SpecialMax, can);
                     break;
             }

@@ -189,27 +189,28 @@ public class Fireball : MonoBehaviour
 {
     Candle owner;
     Vector2 vel;
-    float range, damage, travelled;
+    float range, damage, travelled, radius;
     SpriteRenderer core;
     static readonly List<Collider2D> hits = new();
 
     static CombatSettings S => GameManager.I.settings;
 
-    public static void Spawn(Candle owner, Vector2 pos, Vector2 dir, float damage)
+    public static void Spawn(Candle owner, Vector2 pos, Vector2 dir, float damage, float radius = -1f)
     {
         var f = new GameObject("Fireball").AddComponent<Fireball>();
+        f.radius = radius > 0f ? radius : S.fireballRadius;
         f.transform.position = pos;
         f.owner = owner;
         f.vel = dir.normalized * S.fireballSpeed;
         f.range = S.fireballRange;
         f.damage = damage;
-        Shapes.Sprite(f.transform, "Glow", Shapes.Glow, new Color(1f, 0.5f, 0.1f, 0.7f), 18, false, default, S.fireballRadius * 4.5f);
-        f.core = Shapes.Sprite(f.transform, "Core", Shapes.Circle, new Color(1f, 0.85f, 0.4f), 19, false, default, S.fireballRadius * 2f);
+        Shapes.Sprite(f.transform, "Glow", Shapes.Glow, new Color(1f, 0.5f, 0.1f, 0.7f), 18, false, default, f.radius * 4.5f);
+        f.core = Shapes.Sprite(f.transform, "Core", Shapes.Circle, new Color(1f, 0.85f, 0.4f), 19, false, default, f.radius * 2f);
         var l = f.gameObject.AddComponent<Light2D>();
         l.lightType = Light2D.LightType.Point;
         l.color = new Color(1f, 0.55f, 0.2f);
         l.intensity = 1.1f;
-        l.pointLightOuterRadius = 2.2f;
+        l.pointLightOuterRadius = 2.2f + f.radius * 2f;
         l.shadowsEnabled = false;
     }
 
@@ -221,10 +222,10 @@ public class Fireball : MonoBehaviour
         Vector2 p = (Vector2)transform.position + vel * dt;
         travelled += vel.magnitude * dt;
         transform.position = p;
-        core.transform.localScale = Vector3.one * S.fireballRadius * 2f * (0.9f + 0.2f * Mathf.PerlinNoise(Time.time * 10f, 0f));
+        core.transform.localScale = Vector3.one * radius * 2f * (0.9f + 0.2f * Mathf.PerlinNoise(Time.time * 10f, 0f));
 
         var enemy = gm.OtherTeam(owner.team).candle;
-        if (enemy.Targetable && (enemy.Pos - p).magnitude < S.radius + S.fireballRadius)
+        if (enemy.Targetable && (enemy.Pos - p).magnitude < S.radius + radius)
         {
             enemy.ReceiveAttack(owner, AttackKind.Fireball, damage * owner.combat.ConsumeHitMult(), 3f, p - vel.normalized, false);
             Explode();
@@ -232,7 +233,7 @@ public class Fireball : MonoBehaviour
         }
 
         hits.Clear();
-        Physics2D.OverlapCircle(p, S.fireballRadius, ContactFilter2D.noFilter, hits);
+        Physics2D.OverlapCircle(p, radius, ContactFilter2D.noFilter, hits);
         foreach (var c in hits)
         {
             if (c.isTrigger || c.attachedRigidbody != null) continue;

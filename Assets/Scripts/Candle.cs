@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 
-public enum AttackKind { Hit, Push, Mark, Fireball, Bolt }
+public enum AttackKind { Hit, Push, Mark, Fireball, Bolt, Spin, Leap }
 
 /// <summary>
 /// Bougie d'une équipe : vie qui fond, lumière, étourdissement, recul, capacités spéciales de la classe de
@@ -9,7 +9,7 @@ public enum AttackKind { Hit, Push, Mark, Fireball, Bolt }
 /// </summary>
 public class Candle : MonoBehaviour
 {
-    public enum Mobility { None, TankDash, MagCharge, BanditDash }
+    public enum Mobility { None, TankDash, MagCharge, BanditWindup, BanditDash }
 
     public Team team;
     public CandleCombat combat;
@@ -29,9 +29,15 @@ public class Candle : MonoBehaviour
     public float mobilityTimer;
     public float markTimer;
     public Candle markedBy;
-    float stunTimer, knockTimer, flashTimer;
-    Vector2 knockVel, dashVel;
+    float stunTimer, knockTimer, knockDur = 0.22f, flashTimer;
+    Vector2 knockVel, dashVel, leapVel;
+    float leapTimer;
+    /// <summary>Projeté par le dash du Tank : percuter un mur pendant ce temps = gros étourdissement + dégâts.</summary>
+    float rammedTimer;
+    Vector2 rammedDir;
     Candle dashIgnore;
+    bool dashRammed;
+    static readonly System.Collections.Generic.List<Collider2D> overlaps = new();
     MagicZone zone;
     float noiseSeed;
 
@@ -57,7 +63,10 @@ public class Candle : MonoBehaviour
     /// <summary>Le joueur Déplacement peut piloter.</summary>
     public bool CanMove => GameManager.I.Playing && !dead && !Stunned && !Busy;
     public bool Targetable => !dead;
-    public Vector2 KnockVelocity => knockTimer > 0f ? knockVel * (knockTimer / S.knockbackDuration) : Vector2.zero;
+    public Vector2 KnockVelocity => knockTimer > 0f ? knockVel * (knockTimer / knockDur) : Vector2.zero;
+    /// <summary>Bond de l'attaque chargée de l'Assassin (vitesse constante).</summary>
+    public Vector2 LeapVelocity => leapTimer > 0f ? leapVel : Vector2.zero;
+    public bool Leaping => leapTimer > 0f;
     public Vector2 DashVelocity => mobility == Mobility.TankDash || mobility == Mobility.BanditDash ? dashVel : Vector2.zero;
     public float SpeedMult => (MoverClass switch { MoverClass.Tank => S.tankSpeedMult, MoverClass.Bandit => S.banditSpeedMult, _ => 1f })
                               * (combat.Boosted ? S.warBoostSpeed : 1f);
@@ -144,6 +153,19 @@ public class Candle : MonoBehaviour
         UpdateVisuals();
     }
 
+    /// <summary>Bond de l'Assassin, contacts du dash du Tank et de la projection : testés à chaque pas physique (fiable même à bas FPS).</summary>
+    void FixedUpdate()
+    {
+        if (!GameManager.I.Playing || dead) { leapTimer = 0f; return; }
+        if (leapTimer > 0f)
+        {
+            leapTimer -= Time.fixedDeltaTime;
+            combat.LeapContact();
+        }
+        if (rammedTimer > 0f) UpdateRammed(Time.fixedDeltaTime);
+        if (mobility == Mobility.TankDash) TankDashContacts();
+    }
+
     /// <summary>
     /// Fonte passive : ne descend jamais sous le minimum de la classe. Sous la pluie elle est très accélérée et ignore ce seuil ;
     /// une fois sorti de la pluie sous le seuil, la fonte passive s'arrête.
@@ -200,12 +222,10 @@ public class Candle : MonoBehaviour
                     gm.Popup(Pos, "PAS DE PLACE", new Color(0.7f, 0.7f, 0.7f), 0.8f);
                     return;
                 }
-                float dist = (behind - Pos).magnitude;
-                mobility = Mobility.BanditDash;
-                mobilityTimer = Mathf.Max(0.05f, dist / S.banditDashSpeed);
-                dashVel = (behind - Pos) / mobilityTimer;
-                dashIgnore = enemy;
-                Physics2D.IgnoreCollision(col, enemy.col, true);
+                // Préparation : le dash part après banditDashDelay (cible recalculée à ce moment-là)
+                mobility = Mobility.BanditWindup;
+                mobilityTimer = S.banditDashDelay;
+                gm.Popup(Pos, "PRÉPARE SON DASH…", new Color(0.95f, 0.45f, 0.35f), 0.9f);
                 break;
         }
         specialCd = Classes.Cooldown(MoverClass);
@@ -220,7 +240,8 @@ public class Candle : MonoBehaviour
         var m = mobility;
         EndMobility();
         var gm = GameManager.I;
-        if (m == Mobility.MagCharge)
+        if (m == Mobility.BanditWindup) StartBanditDash();
+        else if (m == Mobility.MagCharge)
         {
             var enemy = gm.OtherTeam(team).candle;
             Vector2 p = gm.TeleportPoint(this);
@@ -238,6 +259,85 @@ public class Candle : MonoBehaviour
         }
     }
 
+    /// <summary>Fin de la préparation du Bandit : dash éclair dans le dos de l'ennemi (s'il est toujours atteignable).</summary>
+    void StartBanditDash()
+    {
+        var gm = GameManager.I;
+        var enemy = gm.OtherTeam(team).candle;
+        Vector2 behind = enemy.Pos - enemy.Dir * (S.radius * 2f + 0.3f);
+        if (!enemy.Targetable || !GameManager.ClearPath(Pos, enemy.Pos, 0.15f, this, enemy)
+            || GameManager.WallAt(behind, S.radius) || !GameManager.ClearPath(Pos, behind, 0.15f, this, enemy))
+        {
+            gm.Popup(Pos, "DASH RATÉ", new Color(0.7f, 0.7f, 0.7f), 0.8f);
+            return;
+        }
+        float dist = (behind - Pos).magnitude;
+        mobility = Mobility.BanditDash;
+        mobilityTimer = Mathf.Max(0.05f, dist / S.banditDashSpeed);
+        dashVel = (behind - Pos) / mobilityTimer;
+        dashIgnore = enemy;
+        Physics2D.IgnoreCollision(col, enemy.col, true);
+    }
+
+    /// <summary>
+    /// Dash du Tank : un mur fissuré touché est démoli d'un coup (et la capacité est rechargée) ;
+    /// l'ennemi percuté est projeté et étourdi (le dash s'arrête).
+    /// </summary>
+    void TankDashContacts()
+    {
+        var gm = GameManager.I;
+        overlaps.Clear();
+        Physics2D.OverlapCircle(Pos + Dir * 0.08f, S.radius + 0.08f, ContactFilter2D.noFilter, overlaps);
+        foreach (var o in overlaps)
+        {
+            var wall = o.GetComponent<BreakableWall>();
+            if (wall == null || !wall.Demolish()) continue;
+            specialCd = 0f;
+            gm.Popup(Pos + Vector2.up * 0.5f, "DASH RECHARGÉ", new Color(0.75f, 0.9f, 1f), 1f);
+        }
+
+        var enemy = gm.OtherTeam(team).candle;
+        if (dashRammed || !enemy.Targetable || enemy.Immune) return;
+        if ((enemy.Pos - Pos).sqrMagnitude > Sq(S.radius * 2f + 0.12f)) return;
+        dashRammed = true;
+        Vector2 dir = enemy.Pos - Pos;
+        dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Dir;
+        enemy.Rammed(dir);
+        EndMobility();
+    }
+
+    static float Sq(float x) => x * x;
+
+    /// <summary>Percuté par le dash du Tank : projeté en arrière et étourdi.</summary>
+    public void Rammed(Vector2 dir)
+    {
+        Stun(S.tankRamStun);
+        Knock(dir * S.tankRamSpeed, S.tankRamKnockTime);
+        rammedTimer = S.tankRamKnockTime;
+        rammedDir = dir;
+        flashTimer = 0.1f;
+        GameManager.I.Popup(Pos, "PERCUTÉ !", new Color(0.75f, 0.9f, 1f), 1.2f);
+    }
+
+    /// <summary>Projeté : s'il percute un obstacle (mur, arbre…), gros étourdissement et dégâts.</summary>
+    void UpdateRammed(float dt)
+    {
+        rammedTimer -= dt;
+        overlaps.Clear();
+        Physics2D.OverlapCircle(Pos + rammedDir * 0.1f, S.radius, ContactFilter2D.noFilter, overlaps);
+        foreach (var o in overlaps)
+        {
+            if (o.isTrigger || o.attachedRigidbody != null) continue;   // ignore bougies, zones, déclencheurs
+            rammedTimer = 0f;
+            knockTimer = 0f;
+            Stun(S.tankRamWallStun);
+            Damage(S.tankRamWallDamage);
+            flashTimer = 0.12f;
+            GameManager.I.Popup(Pos, "-" + Mathf.RoundToInt(S.tankRamWallDamage) + " CONTRE LE MUR !", new Color(1f, 0.45f, 0.35f), 1.3f);
+            return;
+        }
+    }
+
     void EndMobility()
     {
         if (mobility == Mobility.BanditDash && dashIgnore != null) Physics2D.IgnoreCollision(col, dashIgnore.col, false);
@@ -247,6 +347,7 @@ public class Candle : MonoBehaviour
         mobility = Mobility.None;
         mobilityTimer = 0f;
         dashVel = Vector2.zero;
+        dashRammed = false;
     }
 
     float PushedStun => MoverClass switch { MoverClass.Tank => S.tankPushedStun, MoverClass.Bandit => S.banditPushedStun, _ => S.magPushedStun };
@@ -350,10 +451,13 @@ public class Candle : MonoBehaviour
         combat.Interrupt();
     }
 
-    public void Knock(Vector2 v)
+    public void Knock(Vector2 v) => Knock(v, S.knockbackDuration);
+
+    /// <summary>Recul qui décroît linéairement jusqu'à zéro en <paramref name="duration"/> secondes.</summary>
+    public void Knock(Vector2 v, float duration)
     {
         knockVel = v;
-        knockTimer = S.knockbackDuration;
+        knockTimer = knockDur = Mathf.Max(0.01f, duration);
     }
 
     /// <summary>Recul volontaire (Bourrasque du Mage).</summary>
@@ -361,7 +465,17 @@ public class Candle : MonoBehaviour
     {
         knockVel = v;
         knockTimer = duration;
+        knockDur = S.knockbackDuration;
     }
+
+    /// <summary>Bond en avant à vitesse constante (attaque chargée de l'Assassin).</summary>
+    public void StartLeap(Vector2 v, float duration)
+    {
+        leapVel = v;
+        leapTimer = duration;
+    }
+
+    public void StopLeap() => leapTimer = 0f;
 
     public void Flash() => flashTimer = 0.1f;
 
@@ -380,6 +494,8 @@ public class Candle : MonoBehaviour
         respawnTimer = S.respawnDelay;
         stunTimer = 0f;
         markTimer = 0f;
+        leapTimer = 0f;
+        rammedTimer = 0f;
         EndMobility();
         combat.Interrupt();
         col.enabled = false;
@@ -418,12 +534,13 @@ public class Candle : MonoBehaviour
         if (stunRing.enabled) stunRing.transform.localRotation = Quaternion.Euler(0, 0, Time.time * 360f);
 
         shieldBubble.enabled = mobility == Mobility.TankDash;
-        chargeRing.enabled = mobility == Mobility.MagCharge;
+        chargeRing.enabled = mobility == Mobility.MagCharge || mobility == Mobility.BanditWindup;
         if (chargeRing.enabled)
         {
-            float k = 1f - mobilityTimer / S.magChargeTime;
+            bool mag = mobility == Mobility.MagCharge;
+            float k = 1f - mobilityTimer / (mag ? S.magChargeTime : S.banditDashDelay);
             chargeRing.transform.localScale = Vector3.one * Mathf.Lerp(1.6f, 0.8f, k);
-            chargeRing.color = new Color(0.8f, 0.6f, 1f, 0.4f + 0.6f * k);
+            chargeRing.color = mag ? new Color(0.8f, 0.6f, 1f, 0.4f + 0.6f * k) : new Color(0.95f, 0.45f, 0.35f, 0.4f + 0.6f * k);
         }
         markIcon.enabled = markTimer > 0f && !dead;
         if (markIcon.enabled) markIcon.transform.localRotation = Quaternion.Euler(0, 0, Time.time * 90f);

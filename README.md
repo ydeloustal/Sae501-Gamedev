@@ -10,19 +10,20 @@ Titre → **choix des classes** (chaque joueur : Gauche/Droite = choisir, Milieu
 
 ## Classes
 
-Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Valeurs dans `CombatSettings`.
+Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque : maintenir Droite charge l'attaque principale
+(anneau autour de la bougie), la relâcher une fois chargée déclenche l'attaque chargée. Valeurs dans `CombatSettings`.
 
 | Déplacement | Caractéristiques | Capacité |
 |---|---|---|
-| Tank (armure) | 150 PV, fond jusqu'à 75, vitesse/rotation -15 % | Dash défensif immunisé (poussé : étourdi 1 s) |
+| Tank (armure) | 150 PV, fond jusqu'à 75, vitesse/rotation -15 % | Dash défensif immunisé (poussé : étourdi 1 s). Mur fissuré percuté : démoli d'un coup, dash rechargé. Ennemi percuté : projeté et étourdi 2 s ; s'il heurte un mur pendant la projection : étourdi 4 s et -15 PV |
 | Magicien (cape, étoiles) | 100 PV, fond jusqu'à 50 | Éclair sur soi (zone : étourdit 3 s), 3 s de charge, téléportation loin de l'ennemi en le gardant en vue (poussé : étourdi 1 s) |
-| Bandit (bandana) | 75 PV, fond jusqu'à 30, vitesse +30 % | Dash dans le dos de l'ennemi à moyenne distance sans mur (poussé : étourdi 2 s) |
+| Bandit (bandana) | 75 PV, fond jusqu'à 30, vitesse +30 % | Après 1 s de préparation, dash dans le dos de l'ennemi à moyenne distance sans mur (poussé : étourdi 2 s) |
 
-| Attaque | Gauche | Milieu | Droite | Capacité |
+| Attaque | Gauche | Milieu | Droite (maintenir = charger) | Capacité |
 |---|---|---|---|---|
-| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit) | Hache 13 dégâts / 1,3 s | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
-| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu | Foudre : rayon, étourdit 1 s |
-| Assassin (capuche, dague) | Coup bas (poussée) | Contre (annule une attaque, coup suivant x2, ralentit) | Dague 4 dégâts / 0,3 s, -20 % portée, +50 % dans le dos | Marque 5 s : +50 % de dégâts reçus, vol de vie 50 % |
+| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit) | Hache 13 dégâts / 1,3 s · chargée 1,5 s : tourbillon autour de soi, 15 dégâts | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
+| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu (plus grosse) · chargée 1 s : grosse boule de feu, 15 dégâts | Foudre : rayon, étourdit 3 s |
+| Assassin (capuche, dague) | Coup bas (poussée, recharge 3 s ; dans le dos : étourdit 1 s) | Contre 0,1 s (annule une attaque, coup suivant x2, ralentit) | Dague 5 dégâts / 0,3 s, -20 % portée, +50 % dans le dos · chargée 1,5 s : bond en avant (distance moyenne), 10 dégâts à l'ennemi touché | Marque 5 s : +50 % de dégâts reçus, vol de vie 50 % |
 
 ## Cartes
 

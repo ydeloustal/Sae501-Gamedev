@@ -3,8 +3,9 @@ using UnityEngine;
 
 /// <summary>
 /// Joueur Attaque. Les 3 boutons dépendent de la classe (Guerrier / Mage / Assassin) :
-/// Gauche = poussée, Milieu = défense / utilitaire, Droite = attaque principale (maintenir = enchaîner),
-/// Gauche + Droite (fenêtre d'accord) = capacité spéciale. Les coups partent dans la direction de la bougie.
+/// Gauche = poussée, Milieu = défense / utilitaire, Droite = attaque principale
+/// (maintenir = charger, relâcher une fois chargé = attaque chargée), Gauche + Droite (fenêtre d'accord) = capacité spéciale.
+/// Les coups partent dans la direction de la bougie.
 /// </summary>
 public class CandleCombat : MonoBehaviour
 {
@@ -21,9 +22,16 @@ public class CandleCombat : MonoBehaviour
     AttackKind atkKind;
     int phase;              // 0 windup, 1 active, 2 recovery
     float phaseTime, atkElapsed, timeScale = 1f, atkDamage, atkMult = 1f;
-    bool hitDone, obstacleDone;
+    bool hitDone, obstacleDone, leapStarted;
+    float atkRadius;        // rayon de la boule de feu lancée par l'attaque en cours
+    bool leapPending;       // bond lancé, pas encore de contact
+    float leapDamage, leapKnock;
 
-    SpriteRenderer hitbox, shield, parryRing, boltGlow;
+    // Attaque chargée : maintenir Droite
+    float chargeTime;
+    bool chargeHeld;
+
+    SpriteRenderer hitbox, shield, parryRing, boltGlow, chargeFx, spinFx;
     static readonly List<Collider2D> overlaps = new();
 
     static CombatSettings S => GameManager.I.settings;
@@ -38,6 +46,17 @@ public class CandleCombat : MonoBehaviour
     public float AttackRemaining => atk == null ? 0f : 1f - Mathf.Clamp01(atkElapsed / (atk.Total * timeScale));
     public float SpecialMax => Classes.Cooldown(Class);
     public float UtilMax => Class == FighterClass.Mage ? S.gustCooldown : S.parryCooldown + S.parryWindow;
+    public float PushMax => Class == FighterClass.Assassin ? S.lowBlowCooldown : S.pushCooldown;
+    /// <summary>Temps de maintien nécessaire pour l'attaque chargée de la classe.</summary>
+    public float ChargeMax => Class switch
+    {
+        FighterClass.Guerrier => S.warChargeTime,
+        FighterClass.Mage => S.mageChargeTime,
+        _ => S.assChargeTime,
+    };
+    /// <summary>Progression de la charge (0 → 1), 0 si on ne charge pas.</summary>
+    public float ChargeFrac => chargeHeld ? Mathf.Clamp01(chargeTime / ChargeMax) : 0f;
+    public bool Charged => chargeHeld && chargeTime >= ChargeMax;
 
     public void Init(Candle candle)
     {
@@ -50,6 +69,10 @@ public class CandleCombat : MonoBehaviour
         parryRing.enabled = false;
         boltGlow = Shapes.Sprite(transform, "BoltGlow", Shapes.Glow, new Color(1f, 0.95f, 0.4f, 0.8f), 15, false, default, 1.4f);
         boltGlow.enabled = false;
+        chargeFx = Shapes.Sprite(transform, "ChargeFx", Shapes.ThinRing, Color.white, 15, false, default, 1f);
+        chargeFx.enabled = false;
+        spinFx = Shapes.Sprite(transform, "SpinFx", Shapes.Ring, new Color(1f, 0.6f, 0.3f, 0.85f), 15, false, default, 1f);
+        spinFx.enabled = false;
     }
 
     void Update()
@@ -94,8 +117,21 @@ public class CandleCombat : MonoBehaviour
                 else StartMain();
             }
         }
-        // Maintenir Droite = enchaîner l'attaque principale
-        else if (!Attacking && s.Held(2) && !s.Held(0)) StartMain();
+
+        // Maintenir Droite = charger ; relâcher une fois chargé = attaque chargée
+        bool holdRight = s.Held(2) && !s.Held(0);
+        if (holdRight)
+        {
+            if (!chargeHeld) { chargeHeld = true; chargeTime = 0f; }
+            chargeTime += dt;
+        }
+        else if (chargeHeld)
+        {
+            bool ready = chargeTime >= ChargeMax && !s.Held(0);
+            chargeHeld = false;
+            chargeTime = 0f;
+            if (ready) StartCharged();
+        }
 
         // Bouton du milieu
         switch (Class)
@@ -137,11 +173,37 @@ public class CandleCombat : MonoBehaviour
         }
     }
 
+    /// <summary>Attaque chargée : Guerrier = attaque circulaire, Assassin = bond en avant, Mage = grosse boule de feu.</summary>
+    void StartCharged()
+    {
+        InterruptAttack();
+        var gm = GameManager.I;
+        switch (Class)
+        {
+            case FighterClass.Guerrier:
+                StartAttack(new AttackDef("Attaque circulaire", S.warSpinDamage, 0.08f, 0.14f, 0.45f, Vector2.zero, 0f, S.warSpinKnockback),
+                            AttackKind.Spin, S.warSpinDamage, 1f);
+                gm.Popup(c.Pos, "TOURBILLON !", new Color(1f, 0.6f, 0.3f), 1.1f);
+                break;
+            case FighterClass.Mage:
+                var cast = new AttackDef("Grosse boule de feu", S.bigFireballDamage, 0.2f, 0.01f, 0.5f, Vector2.zero, 0.5f, 0);
+                StartAttack(cast, AttackKind.Fireball, S.bigFireballDamage, 1f);
+                atkRadius = S.bigFireballRadius;
+                break;
+            default:
+                float leapTime = S.assLeapDistance / Mathf.Max(0.1f, S.assLeapSpeed);
+                StartAttack(new AttackDef("Bond", S.assLeapDamage, 0.05f, leapTime, 0.2f, Vector2.zero, 0f, 4f),
+                            AttackKind.Leap, S.assLeapDamage, 1f);
+                gm.Popup(c.Pos, "BOND !", new Color(0.65f, 0.9f, 0.55f), 1f);
+                break;
+        }
+    }
+
     void Push()
     {
         if (Attacking) return;
         if (pushCd > 0f) { Refused(); return; }
-        pushCd = S.pushCooldown;
+        pushCd = PushMax;
         var def = Class switch { FighterClass.Guerrier => S.kick, FighterClass.Mage => S.wind, _ => S.lowBlow };
         StartAttack(def, AttackKind.Push, 0f, 1f);
     }
@@ -181,6 +243,8 @@ public class CandleCombat : MonoBehaviour
     void Special(PlayerSlot s)
     {
         pending = -1;
+        chargeHeld = false;
+        chargeTime = 0f;
         s.Lock();
         if (specialCd > 0f) { Refused(); return; }
         InterruptAttack();
@@ -210,12 +274,14 @@ public class CandleCombat : MonoBehaviour
         atkKind = kind;
         atkDamage = damage;
         timeScale = scale;
-        atkMult = kind == AttackKind.Hit || kind == AttackKind.Mark ? ConsumeHitMult() : 1f;
+        atkMult = kind == AttackKind.Hit || kind == AttackKind.Mark || kind == AttackKind.Leap ? ConsumeHitMult() : 1f;
+        atkRadius = S.fireballRadius;
         phase = 0;
         phaseTime = 0f;
         atkElapsed = 0f;
         hitDone = false;
         obstacleDone = false;
+        leapStarted = false;
         blocking = false;
     }
 
@@ -243,11 +309,26 @@ public class CandleCombat : MonoBehaviour
         {
             case AttackKind.Fireball:
                 hitDone = true;
-                Fireball.Spawn(c, c.Pos + c.Dir * (S.radius + 0.25f), c.Dir, atkDamage);
+                Fireball.Spawn(c, c.Pos + c.Dir * (S.radius + atkRadius), c.Dir, atkDamage, atkRadius);
                 return;
             case AttackKind.Bolt:
                 hitDone = true;
                 CastBolt();
+                return;
+            case AttackKind.Spin:
+                CheckSpin();
+                return;
+            case AttackKind.Leap:
+                if (!leapStarted)
+                {
+                    leapStarted = true;
+                    hitDone = true;   // la suite (contact) est gérée pas à pas par LeapContact
+                    leapPending = true;
+                    leapDamage = atkDamage * atkMult;
+                    leapKnock = atk.knockback;
+                    c.StartLeap(c.Dir * S.assLeapSpeed, S.assLeapDistance / Mathf.Max(0.1f, S.assLeapSpeed));
+                    LeapContact();
+                }
                 return;
         }
         CheckHit();
@@ -271,6 +352,35 @@ public class CandleCombat : MonoBehaviour
         }
     }
 
+    /// <summary>Attaque circulaire du Guerrier : touche tout autour de lui (ennemi + murs fissurés).</summary>
+    void CheckSpin()
+    {
+        if (!obstacleDone)
+        {
+            obstacleDone = true;
+            overlaps.Clear();
+            Physics2D.OverlapCircle(c.Pos, S.warSpinRadius, ContactFilter2D.noFilter, overlaps);
+            foreach (var col in overlaps) col.GetComponent<BreakableWall>()?.Hit(2);
+        }
+        var enemy = GameManager.I.OtherTeam(c.team).candle;
+        if (!enemy.Targetable) return;
+        if ((enemy.Pos - c.Pos).magnitude > S.warSpinRadius + S.radius) return;
+        hitDone = true;
+        enemy.ReceiveAttack(c, AttackKind.Hit, atkDamage * atkMult, atk.knockback, c.Pos, true);
+    }
+
+    /// <summary>Bond de l'Assassin (appelé à chaque pas physique) : le premier contact avec l'ennemi lui retire des PV et arrête le bond.</summary>
+    public void LeapContact()
+    {
+        if (!leapPending) return;
+        var enemy = GameManager.I.OtherTeam(c.team).candle;
+        if (!enemy.Targetable) return;
+        if ((enemy.Pos - c.Pos).magnitude > S.radius * 2f + 0.15f) return;
+        leapPending = false;
+        c.StopLeap();
+        enemy.ReceiveAttack(c, AttackKind.Hit, leapDamage, leapKnock, c.Pos, true);
+    }
+
     void CheckHit()
     {
         var enemy = GameManager.I.OtherTeam(c.team).candle;
@@ -287,14 +397,20 @@ public class CandleCombat : MonoBehaviour
 
         float dmg = atkDamage * atkMult;
         bool back = false;
-        if (Class == FighterClass.Assassin && atkKind != AttackKind.Push)
+        if (Class == FighterClass.Assassin)
         {
             back = Vector2.Dot(enemy.Dir, c.Pos - enemy.Pos) < 0f;   // on est derrière lui
-            if (back) dmg *= S.backstabMult;
+            if (back && atkKind != AttackKind.Push) dmg *= S.backstabMult;
         }
         bool landed = enemy.ReceiveAttack(c, atkKind, dmg, atk.knockback, c.Pos, true);
         if (!landed) return;
-        if (back) GameManager.I.Popup(enemy.Pos + Vector2.up * 0.5f, "DANS LE DOS", new Color(0.65f, 1f, 0.5f), 0.8f);
+        if (back && atkKind == AttackKind.Push)
+        {
+            // Coup bas dans le dos : étourdit
+            enemy.Stun(S.lowBlowBackStun);
+            GameManager.I.Popup(enemy.Pos + Vector2.up * 0.5f, "COUP BAS DANS LE DOS !", new Color(0.65f, 1f, 0.5f), 1f);
+        }
+        else if (back) GameManager.I.Popup(enemy.Pos + Vector2.up * 0.5f, "DANS LE DOS", new Color(0.65f, 1f, 0.5f), 0.8f);
         if (atkKind == AttackKind.Mark)
         {
             enemy.ApplyMark(c);
@@ -329,10 +445,19 @@ public class CandleCombat : MonoBehaviour
         blocking = false;
         pending = -1;
         parryTimer = 0f;
+        chargeHeld = false;
+        chargeTime = 0f;
+        leapPending = false;
+        c.StopLeap();
     }
 
     /// <summary>Annule seulement l'attaque en cours (coup reçu, contré, capacité lancée).</summary>
-    public void InterruptAttack() => atk = null;
+    public void InterruptAttack()
+    {
+        atk = null;
+        leapPending = false;
+        c.StopLeap();
+    }
 
     // ---------- Visuels ----------
 
@@ -341,6 +466,25 @@ public class CandleCombat : MonoBehaviour
         Vector2 dir = c.Dir;
         float rot = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg - 90f;
         bool melee = atk != null && (atkKind == AttackKind.Hit || atkKind == AttackKind.Push || atkKind == AttackKind.Mark);
+
+        // Charge de l'attaque principale : anneau qui se resserre, puis pulse une fois chargé
+        float cf = ChargeFrac;
+        chargeFx.enabled = cf > 0.08f && !c.dead;
+        if (chargeFx.enabled)
+        {
+            var accent = Classes.Fighter(Class).accent;
+            bool full = cf >= 1f;
+            float pulse = full ? 1f + 0.12f * Mathf.Sin(Time.time * 20f) : 1f;
+            chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(1.9f, 1.05f, cf) * pulse;
+            chargeFx.color = full ? Color.Lerp(accent, Color.white, 0.5f) : new Color(accent.r, accent.g, accent.b, 0.25f + 0.6f * cf);
+        }
+        spinFx.enabled = atk != null && atkKind == AttackKind.Spin && phase < 2;
+        if (spinFx.enabled)
+        {
+            spinFx.transform.localScale = Vector3.one * S.warSpinRadius * 2f * (phase == 0 ? 0.6f : 1f);
+            spinFx.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * 720f);
+            var sc = spinFx.color; sc.a = phase == 0 ? 0.35f : 0.9f; spinFx.color = sc;
+        }
 
         hitbox.enabled = melee && phase < 2;
         if (hitbox.enabled)
@@ -362,9 +506,9 @@ public class CandleCombat : MonoBehaviour
         boltGlow.enabled = atk != null && (atkKind == AttackKind.Bolt || atkKind == AttackKind.Fireball) && phase == 0;
         if (boltGlow.enabled)
         {
-            boltGlow.transform.localPosition = dir * (S.radius + 0.25f);
+            boltGlow.transform.localPosition = dir * (S.radius + atkRadius);
             boltGlow.color = atkKind == AttackKind.Bolt ? new Color(1f, 0.95f, 0.4f, 0.8f) : new Color(1f, 0.5f, 0.15f, 0.7f);
-            boltGlow.transform.localScale = Vector3.one * (atkKind == AttackKind.Bolt ? 1.2f : 0.7f);
+            boltGlow.transform.localScale = Vector3.one * (atkKind == AttackKind.Bolt ? 1.2f : atkRadius * 3f);
         }
     }
 }
