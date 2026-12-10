@@ -19,7 +19,10 @@ public class PlayerSlot
     public string Name => "J" + (seat + 1);
 #if WEB_DEMO
     public string Label(int i) => "touche " + ArcadeInput.KeyName(buttons[i]);
+    /// <summary>Touche clavier du bouton i (version web), vide sur la borne.</summary>
+    public string Key(int i) => ArcadeInput.KeyName(buttons[i]);
 #else
+    public string Key(int i) => "";
     public string Label(int i) => "K" + (buttons[i] + 1);
 #endif
 
