@@ -48,8 +48,12 @@ public class GameHUD : MonoBehaviour
         foreach (var s in seatHuds) s.Announce(text, color);
     }
 
+    /// <summary>Textes flottants désactivés (trop de bruit à l'écran) : les infos importantes passent par Announce et le HUD.</summary>
+    public static bool PopupsEnabled = false;
+
     public void Popup(Vector2 world, string text, Color color, float scale)
     {
+        if (!PopupsEnabled) return;
         var t = UI.Label(popupLayer, text, Vector2.zero, new Vector2(400, 60), Mathf.RoundToInt(28 * scale), color, TextAnchor.MiddleCenter, true);
         t.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         popups.Add(new PopupItem { text = t, world = world, color = color });
@@ -130,6 +134,8 @@ public class SeatHUD
     readonly RectTransform select;
     readonly Text selHeader, selHint, selName, selProfile, selStats, selConstraint, readyText;
     readonly Image readyBadge;
+    readonly GameObject readyPanel;
+    readonly Text readyBig, readyWait, readyRules, readyFooter;
     readonly Card[] cards = new Card[3];
     readonly KeyRow[] rows = new KeyRow[3];
     readonly Image spFrame, spBg, spIcon;
@@ -197,9 +203,9 @@ public class SeatHUD
         gameBg = UI.Img(game, "Bg", Shapes.Square, PanelColor, Vector2.zero, new Vector2(1040, 160));
         UI.Img(game, "Accent", Shapes.Square, tc, new Vector2(0, 77.5f), new Vector2(1040, 5));
 
-        ourScore = L(game, -500, 62, 300, 22, 17, tc, true);
-        clock = UI.Label(game, "", new Vector2(0, 62), new Vector2(200, 22), 17, Color.white, TextAnchor.MiddleCenter, true);
-        theirScore = L(game, 200, 62, 300, 22, 17, Color.white, true, TextAnchor.MiddleRight);
+        ourScore = L(game, -500, 62, 290, 22, 17, tc, true);
+        clock = UI.Label(game, "", new Vector2(0, 62), new Vector2(420, 22), 17, Color.white, TextAnchor.MiddleCenter, true);
+        theirScore = L(game, 210, 62, 290, 22, 17, Color.white, true, TextAnchor.MiddleRight);
 
         // Gauche : classe
         UI.Img(game, "RoleBg", Shapes.Square, CardBg, new Vector2(-472, -4), new Vector2(56, 56));
@@ -234,12 +240,14 @@ public class SeatHUD
         }
 
         // Droite : statut et PV
-        statusText = Fit(L(game, 308, 30, 204, 20, 14, Gold, true), 10);
-        UI.Img(game, "HpBack", Shapes.Square, CdBg, new Vector2(410, 2), new Vector2(204, 14));
-        hpFill = UI.Img(game, "HpFill", Shapes.Square, tc, new Vector2(410, 2), new Vector2(204, 14));
+        statusText = Fit(L(game, 308, 40, 204, 20, 14, Gold, true), 10);
+        UI.Label(game, "VIE", new Vector2(410, -30), new Vector2(204, 16), 12, TextMute, TextAnchor.MiddleCenter, true);
+        UI.Img(game, "HpBack", Shapes.Square, CdBg, new Vector2(410, 4), new Vector2(204, 34));
+        hpFill = UI.Img(game, "HpFill", Shapes.Square, tc, new Vector2(410, 4), new Vector2(204, 34));
         hpFill.type = Image.Type.Filled;
         hpFill.fillMethod = Image.FillMethod.Horizontal;
-        hpText = L(game, 308, -22, 204, 22, 16, Color.white, true);
+        hpText = UI.Label(game, "", new Vector2(410, 4), new Vector2(204, 34), 20, Color.white, TextAnchor.MiddleCenter, true);
+        hpText.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.9f);
 
         // ----- Sélection -----
         select = UI.Rect(root, "Select", Vector2.zero, new Vector2(1040, 320), new Vector2(0.5f, 0f));
@@ -298,10 +306,25 @@ public class SeatHUD
         spIcon = UI.Img(select, "SpIcon", Shapes.Square, Ink, new Vector2(349, 62), new Vector2(16, 16));
         spName = UI.Label(select, "", new Vector2(427, 62), new Vector2(118, 34), 14, Gold, TextAnchor.MiddleLeft, true);
         spName.horizontalOverflow = HorizontalWrapMode.Wrap;
+        spName.resizeTextForBestFit = true;
+        spName.resizeTextMaxSize = 14;
+        spName.resizeTextMinSize = 10;
         spDesc = UI.Label(select, "", new Vector2(412, 44), new Vector2(148, 20), 12, new Color(0.82f, 0.8f, 0.74f));
         spDesc.alignment = TextAnchor.UpperLeft;
         spDesc.horizontalOverflow = HorizontalWrapMode.Wrap;
         spDesc.rectTransform.pivot = new Vector2(0.5f, 1f);
+
+        // Écran « PRÊT » : remplace tout le panneau une fois le choix validé, avec les règles en attendant les autres
+        var rp = UI.Img(select, "ReadyPanel", Shapes.Square, new Color(0.043f, 0.043f, 0.078f, 1f), Vector2.zero, new Vector2(1040, 320));
+        readyPanel = rp.gameObject;
+        UI.Img(rp.transform, "Accent", Shapes.Square, tc, new Vector2(0, 157.5f), new Vector2(1040, 5));
+        readyBig = UI.Label(rp.transform, "PRÊT !", new Vector2(0, 100), new Vector2(1000, 100), 88, tc, TextAnchor.MiddleCenter, true);
+        readyWait = UI.Label(rp.transform, "", new Vector2(0, 38), new Vector2(1000, 26), 20, Color.white, TextAnchor.MiddleCenter, true);
+        UI.Label(rp.transform, "COMMENT GAGNER", new Vector2(0, 2), new Vector2(1000, 20), 15, Gold, TextAnchor.MiddleCenter, true);
+        readyRules = UI.Label(rp.transform, "", new Vector2(0, -60), new Vector2(980, 96), 18, new Color(0.9f, 0.9f, 0.94f), TextAnchor.MiddleCenter);
+        readyRules.lineSpacing = 1.15f;
+        readyFooter = UI.Label(rp.transform, "Gauche / Droite : changer d'avis", new Vector2(0, -136), new Vector2(1000, 20), 14, TextMute, TextAnchor.MiddleCenter);
+        readyPanel.SetActive(false);
 
         // ----- Textes « grands » (titre, décompte, résultat) -----
         big = UI.Label(root, "", new Vector2(0, 260), new Vector2(900, 80), 60, Color.white, TextAnchor.MiddleCenter, true);
@@ -323,7 +346,7 @@ public class SeatHUD
     {
         var phase = gm.phase;
         bool selecting = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect;
-        game.gameObject.SetActive(phase == GameManager.Phase.Countdown || phase == GameManager.Phase.Playing || phase == GameManager.Phase.GameOver);
+        game.gameObject.SetActive(phase == GameManager.Phase.Countdown || phase == GameManager.Phase.Playing || phase == GameManager.Phase.RoundOver || phase == GameManager.Phase.GameOver);
         select.gameObject.SetActive(selecting);
         big.text = sub.text = "";
         Team team = slot.team;
@@ -350,8 +373,18 @@ public class SeatHUD
                 int n = Mathf.CeilToInt(gm.settings.countdown - gm.phaseTime);
                 big.text = n > 0 ? n.ToString() : "ALLUMEZ !";
                 big.color = Color.white;
-                sub.text = "CARTE : " + GameManager.MapNames[gm.mapKind == MapKind.Maze ? 0 : 1];
+                sub.text = $"MANCHE {gm.round} / {gm.settings.roundsTotal}" +
+                           (gm.round == 1 ? "  ·  CARTE : " + GameManager.MapNames[gm.mapKind == MapKind.Maze ? 0 : 1] : "  ·  " + RoundScore());
                 sub.color = Gold;
+                break;
+            case GameManager.Phase.RoundOver:
+                big.rectTransform.anchoredPosition = new Vector2(0, 250);
+                sub.rectTransform.anchoredPosition = new Vector2(0, 195);
+                bool won = gm.roundWinner == team;
+                big.text = won ? "MANCHE GAGNÉE !" : "MANCHE PERDUE";
+                big.color = gm.roundWinner != null ? gm.roundWinner.color : Color.white;
+                sub.text = RoundScore() + "  ·  manche suivante…";
+                sub.color = Color.white;
                 break;
             case GameManager.Phase.GameOver:
                 big.rectTransform.anchoredPosition = new Vector2(0, 250);
@@ -362,7 +395,7 @@ public class SeatHUD
                 sub.color = Color.white;
                 sub.text = gm.phaseTime > gm.settings.gameOverLock
                     ? (Mathf.Repeat(Time.time, 1.2f) < 0.8f ? "Appuyez pour rejouer" : "")
-                    : $"Équipe {(gm.winner != null ? gm.winner.name : "—")}";
+                    : RoundScore();
                 break;
         }
         if (game.gameObject.activeSelf) UpdateGame();
@@ -411,9 +444,31 @@ public class SeatHUD
         int count = 0;
         foreach (bool d in done) if (d) count++;
         bool me = done[slot.seat];
-        readyBadge.gameObject.SetActive(me);
-        readyText.text = $"PRÊT  {count}/4";
+        readyBadge.gameObject.SetActive(false);
+        readyPanel.SetActive(me);
+        if (me)
+        {
+            var S = gm.settings;
+            readyBig.color = slot.team.color;
+            readyWait.text = count >= 4 ? "Tout le monde est prêt !" : $"En attente des autres joueurs…  ({count}/4 prêts)";
+            readyRules.text =
+                $"Éteignez la bougie ennemie : <b><color=#FFD159>+{S.killPoints:0} point</color></b>\n" +
+                $"À {Clock(S.hillAppearAt)}, une <b>zone</b> s'ouvre : restez-y <b>seuls</b> pour la prendre, puis <b><color=#FFD159>+{S.pointsPerSecond:0} point / s</color></b>\n" +
+                $"<b>{S.scoreToWin:0} points</b> = manche gagnée  ·  <b>{S.roundsToWin} manches sur {S.roundsTotal}</b> pour gagner la partie";
+        }
         selHint.text = me ? "" : $"Gauche / Droite : choisir  ·  <b><color=#F2F2F5>Milieu : valider</color></b>  ({count}/4 prêts)";
+    }
+
+    static string Clock(float seconds)
+    {
+        int t = Mathf.CeilToInt(Mathf.Max(0f, seconds));
+        return $"{t / 60}:{t % 60:00}";
+    }
+
+    string RoundScore()
+    {
+        Team b = gm.teams[0], r = gm.teams[1];
+        return $"<color=#4D99FF>{b.name} {b.roundsWon}</color>  –  <color=#FF5A4D>{r.roundsWon} {r.name}</color>";
     }
 
     void SetSpecial(string header, bool keys, string icon, string name, string desc)
@@ -526,8 +581,7 @@ public class SeatHUD
             SetCard(i, true, icons[i], GameManager.MapNames[i], $"{votes[i]} vote{(votes[i] > 1 ? "s" : "")}", accents[i], i == choice, done);
         SetCard(2, false, "", "", "", Color.white, false, false);
         SetName(GameManager.MapNames[choice], accents[choice], "");
-        selStats.text = "Deux points à capturer : un seul actif, il change tous les " + gm.settings.hillSwitchEvery.ToString("0") +
-                        " pts  ·  " + gm.settings.scoreToWin.ToString("0") + " pts pour gagner";
+        selStats.text = $"Kill : +{gm.settings.killPoints:0} pt  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
         for (int i = 0; i < 3; i++) SetRow(i, false, MapInfo[choice][i], "", TextDim);
         SetSpecial("RÈGLE", false, icons[choice], "VOTE", "La carte la plus votée est jouée (égalité : tirage au sort).");
         selConstraint.text = "";
@@ -545,12 +599,20 @@ public class SeatHUD
         var S = gm.settings;
         bool mover = gm.IsMover(slot);
 
-        ourScore.text = $"{team.name}  {Mathf.FloorToInt(team.score)}/{S.scoreToWin:0}";
-        theirScore.text = $"{Mathf.FloorToInt(enemy.score)}  {enemy.name}";
+        ourScore.text = $"{team.name}  {Mathf.FloorToInt(team.score)}/{S.scoreToWin:0}  <size=13><color=#A8A8B8>MANCHES</color> {team.roundsWon}</size>";
+        theirScore.text = $"<size=13>{enemy.roundsWon} <color=#A8A8B8>MANCHES</color></size>  {Mathf.FloorToInt(enemy.score)}/{S.scoreToWin:0}  {enemy.name}";
         theirScore.color = enemy.color;
-        int secs = Mathf.CeilToInt(Mathf.Max(0, gm.matchTimeLeft));
-        clock.text = $"{secs / 60}:{secs % 60:00}";
-        clock.color = gm.hill.owner != null ? gm.hill.owner.color : Color.white;
+        // Centre : manche et état de la zone
+        var hill = gm.hill;
+        string zone;
+        Color zc = Color.white;
+        if (!gm.HillOpen) zone = $"ZONE DANS {Clock(gm.HillOpensIn)}";
+        else if (hill.contested) { zone = "ZONE DISPUTÉE"; zc = new Color(1f, 0.6f, 0.2f); }
+        else if (hill.capturer != null) { zone = $"{hill.capturer.name} PREND LA ZONE {Mathf.RoundToInt(Mathf.Abs(hill.progress) * 100)} %"; zc = hill.capturer.color; }
+        else if (hill.owner != null) { zone = $"ZONE {hill.owner.name} : +{S.pointsPerSecond:0} PT/S"; zc = hill.owner.color; }
+        else { zone = "ZONE OUVERTE : ALLEZ-Y !"; zc = Hill.NeutralFlame; }
+        clock.text = $"<color=#A8A8B8>MANCHE {gm.round}/{S.roundsTotal}</color>   {zone}";
+        clock.color = zc;
 
         var info = mover ? Classes.Mover(team.moverClass) : Classes.Fighter(team.fighterClass);
         roleIcon.sprite = Shapes.Icon(info.icon);
@@ -572,6 +634,9 @@ public class SeatHUD
         else if (enemy.candle.markTimer > 0f && enemy.candle.markedBy == c) status = $"ENNEMI MARQUÉ  {Mathf.CeilToInt(enemy.candle.markTimer)} s";
         else if (c.markTimer > 0f) status = "VOUS ÊTES MARQUÉ";
         else if (c.inRain) status = "SOUS LA PLUIE !";
+        else if (gm.HillOpen && hill.capturer == team) status = $"PRISE DE LA ZONE  {Mathf.RoundToInt(Mathf.Abs(hill.progress) * 100)} %";
+        else if (gm.HillOpen && hill.contested) status = "ZONE DISPUTÉE : CHASSEZ-LE !";
+        else if (gm.HillOpen && hill.owner == team) status = "ZONE À VOUS : TENEZ-LA !";
         statusText.text = status;
 
         if (mover)

@@ -71,19 +71,18 @@ public class CombatSettings
     public float tankTurnMult = 0.85f;
     public float tankDashSpeed = 15f;
     public float tankDashTime = 0.3f;
-    public float tankCooldown = 7f;
+    public float tankCooldown = 10f;
     public float tankPushedStun = 1f;
-    [Tooltip("Ennemi percuté par le dash : projeté (vitesse initiale) puis étourdi")]
+    [Tooltip("Ennemi percuté par le dash : projeté (vitesse initiale) ; étourdi seulement s'il percute un mur")]
     public float tankRamSpeed = 18f;
     public float tankRamKnockTime = 0.4f;
-    public float tankRamStun = 2f;
     [Tooltip("Ennemi projeté qui percute un mur : étourdissement et dégâts")]
-    public float tankRamWallStun = 4f;
+    public float tankRamWallStun = 2f;
     public float tankRamWallDamage = 15f;
 
     [Header("Déplacement : Magicien")]
-    public float magHp = 100f;
-    public float magMinHp = 50f;
+    public float magHp = 75f;
+    public float magMinHp = 35f;
     public float magZoneRadius = 1.1f;
     public float magZoneStun = 3f;
     public float magChargeTime = 3f;
@@ -126,18 +125,20 @@ public class CombatSettings
     public AttackDef wind = new AttackDef("Rafale de vent", 0, 0.10f, 0.12f, 0.40f, new Vector2(1.3f, 2.2f), 1.35f, 13);
     public float boltRange = 14f;
     public float boltStun = 3f;
-    public float boltWindup = 0.25f;
+    [Tooltip("Charge de la Foudre : la visée est affichée et la rotation ralentie")]
+    public float boltWindup = 0.5f;
+    public float boltTurnMult = 0.4f;
     public float boltCooldown = 9f;
 
     [Header("Attaque : Assassin")]
-    public AttackDef dagger = new AttackDef("Coup de dague", 5, 0.05f, 0.07f, 0.18f, new Vector2(0.72f, 0.64f), 0.56f, 1.5f);
+    public AttackDef dagger = new AttackDef("Coup de dague", 7, 0.05f, 0.07f, 0.18f, new Vector2(0.72f, 0.64f), 0.56f, 1.5f);
     public float backstabMult = 1.5f;
     [Tooltip("Recharge du coup bas (remplace pushCooldown pour l'Assassin)")]
     public float lowBlowCooldown = 3f;
     [Tooltip("Coup bas dans le dos : étourdissement")]
     public float lowBlowBackStun = 1f;
     public AttackDef lowBlow = new AttackDef("Coup bas", 0, 0.05f, 0.10f, 0.35f, new Vector2(1.1f, 0.8f), 0.7f, 12);
-    public float parryWindow = 0.1f;
+    public float parryWindow = 0.3f;
     public float parryCooldown = 1.5f;
     public float parryBoost = 2f;
     public AttackDef markStrike = new AttackDef("Marque", 4, 0.12f, 0.10f, 0.40f, new Vector2(0.9f, 0.8f), 0.65f, 2);
@@ -145,9 +146,11 @@ public class CombatSettings
     public float markDamageMult = 1.5f;
     public float markLifesteal = 0.5f;
     public float assCooldown = 12f;
+    [Tooltip("Rotation de la bougie quand l'attaquant est un Assassin")]
+    public float assTurnMult = 1.1f;
 
     [Header("Attaque chargée (maintenir l'attaque principale)")]
-    public float warChargeTime = 1.5f;
+    public float warChargeTime = 1f;
     public float warSpinDamage = 15f;
     public float warSpinRadius = 1.5f;
     public float warSpinKnockback = 7f;
@@ -212,20 +215,26 @@ public class CombatSettings
     [Tooltip("PV minimum sous la pluie (1 = la pluie seule ne tue pas)")]
     public float rainMinHp = 1f;
 
-    [Header("King of the Hill")]
+    [Header("Manches et zone")]
+    [Tooltip("Points pour avoir éteint la bougie ennemie")]
+    public float killPoints = 1f;
+    [Tooltip("La zone apparaît après ce temps de manche (s)")]
+    public float hillAppearAt = 60f;
     public float hillRadius = 2.4f;
-    [Tooltip("Le point actif change à chaque fois que le total des points marqués franchit un multiple de cette valeur")]
-    public float hillSwitchEvery = 100f;
     [Tooltip("Secondes pour passer du neutre à sa couleur (seul dans la zone)")]
     public float captureTime = 4f;
-    public float pointsPerSecond = 2f;
-    public float scoreToWin = 250f;
-    [Tooltip("Durée max d'une partie (s)")]
-    public float matchDuration = 360f;
+    public float pointsPerSecond = 1f;
+    [Tooltip("Points pour gagner une manche")]
+    public float scoreToWin = 30f;
+    public int roundsTotal = 3;
+    [Tooltip("Manches à gagner pour remporter la partie")]
+    public int roundsToWin = 2;
     public float respawnDelay = 4f;
 
     [Header("Partie")]
     public float countdown = 3f;
+    [Tooltip("Écran de fin de manche (s)")]
+    public float roundOverTime = 3.5f;
     public float gameOverLock = 3f;
 }
 

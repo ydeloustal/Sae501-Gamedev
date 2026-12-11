@@ -19,7 +19,8 @@ public class Hill : MonoBehaviour
     /// <summary>Un seul point est actif à la fois (ils alternent tous les hillSwitchEvery points).</summary>
     public bool active = true;
 
-    SpriteRenderer zone, body, flame, flameCore;
+    SpriteRenderer zone, floorFill, wave, body, flame, flameCore;
+    float openedAt = -99f;
     SpriteRenderer[] dots;
     Light2D lamp;
     float noise;
@@ -31,8 +32,10 @@ public class Hill : MonoBehaviour
     {
         noise = Random.value * 50f;
         zone = Shapes.Sprite(transform, "Zone", Shapes.ThinRing, new Color(1, 1, 1, 0.35f), -5, false, default, S.hillRadius * 2f);
-        var floor = Shapes.Sprite(transform, "ZoneFloor", Shapes.Circle, new Color(1f, 0.9f, 0.7f, 0.06f), -6, false, default, S.hillRadius * 2f);
-        floor.name = "ZoneFloor";
+        floorFill = Shapes.Sprite(transform, "ZoneFloor", Shapes.Circle, new Color(1f, 0.9f, 0.7f, 0.06f), -6, false, default, S.hillRadius * 2f);
+        // Onde qui s'élargit quand la zone s'ouvre
+        wave = Shapes.Sprite(transform, "Wave", Shapes.Ring, NeutralFlame, -3, false, default, 1f);
+        wave.enabled = false;
         dots = new SpriteRenderer[DotCount];
         for (int i = 0; i < DotCount; i++)
         {
@@ -62,6 +65,7 @@ public class Hill : MonoBehaviour
 
     public void SetActive(bool on)
     {
+        if (on && !active) openedAt = Time.time;
         active = on;
         progress = 0f;
         owner = null;
@@ -95,8 +99,8 @@ public class Hill : MonoBehaviour
 
             if (owner != before)
             {
-                if (owner != null) gm.Popup(transform.position, "FLAMME " + owner.name + " !", owner.color, 1.5f);
-                else gm.Popup(transform.position, "FLAMME NEUTRE", NeutralFlame, 1.2f);
+                if (owner != null) gm.hud.Announce("ZONE PRISE PAR " + owner.name + " !", owner.color);
+                else gm.hud.Announce("ZONE NEUTRE", NeutralFlame);
             }
             if (owner != null) owner.score = Mathf.Min(S.scoreToWin, owner.score + S.pointsPerSecond * Time.deltaTime);
         }
@@ -113,18 +117,26 @@ public class Hill : MonoBehaviour
     void UpdateVisuals(GameManager gm)
     {
         float n = Mathf.PerlinNoise(Time.time * 5f, noise);
+        float since = Time.time - openedAt;
+        wave.enabled = active && since < 1.6f;
+        if (wave.enabled)
+        {
+            float k = since / 1.6f;
+            wave.transform.localScale = Vector3.one * Mathf.Lerp(1.2f, S.hillRadius * 3.2f, k);
+            wave.color = new Color(NeutralFlame.r, NeutralFlame.g, NeutralFlame.b, 1f - k);
+        }
         if (!active)
         {
-            // Point en sommeil : bougie éteinte, petite braise, zone discrète
-            flame.transform.localScale = Vector3.one * 0.16f;
-            flame.color = new Color(1f, 0.4f, 0.15f, 0.8f);
+            // Zone fermée : bougie éteinte, aucun cercle (rien à capturer)
+            flame.transform.localScale = Vector3.zero;
             flameCore.transform.localScale = Vector3.zero;
             lamp.color = new Color(1f, 0.5f, 0.2f);
-            lamp.pointLightOuterRadius = 1.6f;
-            lamp.intensity = 0.4f;
-            for (int i = 0; i < DotCount; i++) dots[i].color = new Color(1, 1, 1, 0.06f);
-            zone.color = new Color(1, 1, 1, 0.12f);
-            body.color = new Color(0.6f, 0.57f, 0.52f);
+            lamp.pointLightOuterRadius = 1.2f;
+            lamp.intensity = 0.2f;
+            for (int i = 0; i < DotCount; i++) dots[i].color = Color.clear;
+            zone.color = Color.clear;
+            floorFill.color = Color.clear;
+            body.color = new Color(0.45f, 0.43f, 0.4f);
             return;
         }
         float a = Mathf.Abs(progress);
@@ -147,6 +159,10 @@ public class Hill : MonoBehaviour
         else if (owner != null) zc = new Color(owner.color.r, owner.color.g, owner.color.b, 0.45f);
         else zc = new Color(1, 1, 1, 0.35f);
         zone.color = zc;
+        // Sol de la zone : bien visible, teinté par l'équipe qui la tient, pulse quand elle s'ouvre
+        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 3f);
+        Color floor = owner != null ? owner.color : capturer != null ? capturer.color : NeutralFlame;
+        floorFill.color = new Color(floor.r, floor.g, floor.b, (owner != null ? 0.22f : 0.12f) + 0.06f * pulse + (since < 3f ? 0.15f : 0f));
         body.color = owner != null ? Color.Lerp(new Color(0.95f, 0.9f, 0.8f), owner.color, 0.25f) : new Color(0.95f, 0.9f, 0.8f);
     }
 }

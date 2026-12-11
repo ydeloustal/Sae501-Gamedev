@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 [DefaultExecutionOrder(-100)]
 public class GameManager : MonoBehaviour
 {
-    public enum Phase { Title, ClassSelect, MapSelect, Countdown, Playing, GameOver }
+    public enum Phase { Title, ClassSelect, MapSelect, Countdown, Playing, RoundOver, GameOver }
 
     public static GameManager I;
     static bool startInSelect;
@@ -24,7 +24,12 @@ public class GameManager : MonoBehaviour
 
     public Phase phase { get; private set; }
     public float phaseTime { get; private set; }
-    public float matchTimeLeft;
+    /// <summary>Temps écoulé dans la manche en cours (la zone apparaît à hillAppearAt).</summary>
+    public float roundTime;
+    /// <summary>Manche en cours (1, 2, 3).</summary>
+    public int round = 1;
+    /// <summary>Vainqueur de la dernière manche (null = aucun).</summary>
+    public Team roundWinner;
     public Team[] teams;
     public PlayerSlot[] seats;
     /// <summary>Choix de classe (index dans MoverClass ou FighterClass selon le rôle de la place) et validation.</summary>
@@ -35,11 +40,12 @@ public class GameManager : MonoBehaviour
     public readonly bool[] mapDone = new bool[4];
     public static readonly string[] MapNames = { "LABYRINTHE", "FORÊT" };
     public Team winner;
+    public bool HillOpen => hills != null && hills[activeHill].active;
+    public float HillOpensIn => Mathf.Max(0f, settings.hillAppearAt - roundTime);
     public Maze maze;
     public MapKind mapKind;
     public Hill[] hills;
     public int activeHill;
-    int firstHill;
     public Hill hill => hills[activeHill];
     public GameHUD hud;
     public int seed;
@@ -143,8 +149,9 @@ public class GameManager : MonoBehaviour
             hills[i].transform.position = maze.hillCenters[i];
             hills[i].Init();
         }
-        activeHill = firstHill = rng.Next(hills.Length);
-        for (int i = 0; i < hills.Length; i++) hills[i].SetActive(i == activeHill);
+        // Aucune zone au début de la manche : elle apparaît après hillAppearAt secondes
+        activeHill = rng.Next(hills.Length);
+        for (int i = 0; i < hills.Length; i++) hills[i].SetActive(false);
 
         Physics2D.SyncTransforms();
         var reserved = new List<Vector2> { blue.spawn, red.spawn };
@@ -153,7 +160,9 @@ public class GameManager : MonoBehaviour
         rainTimer = Random.Range(settings.rainMinInterval * 0.4f, settings.rainMinInterval);
 
         skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
-        matchTimeLeft = settings.matchDuration;
+        round = 1;
+        roundTime = 0f;
+        foreach (var t in teams) { t.score = 0f; t.roundsWon = 0; t.kills = 0; }
     }
 
     void SetupCamera()
@@ -316,6 +325,10 @@ public class GameManager : MonoBehaviour
                 UpdateMatch();
                 break;
 
+            case Phase.RoundOver:
+                if (phaseTime >= settings.roundOverTime) StartNextRound();
+                break;
+
             case Phase.GameOver:
                 if (phaseTime > settings.gameOverLock && ArcadeInput.AnyDown) Reload(toSelect: true);
                 break;
@@ -368,7 +381,14 @@ public class GameManager : MonoBehaviour
     void UpdateMatch()
     {
         float dt = Time.deltaTime;
-        matchTimeLeft -= dt;
+        roundTime += dt;
+
+        // La zone apparaît au bout d'une minute de manche
+        if (!hills[activeHill].active && roundTime >= settings.hillAppearAt)
+        {
+            hills[activeHill].SetActive(true);
+            hud.Announce("LA ZONE EST OUVERTE !", Hill.NeutralFlame);
+        }
 
         skyTimer -= dt;
         if (skyTimer <= 0f)
@@ -376,11 +396,6 @@ public class GameManager : MonoBehaviour
             skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
             if (WaxBlob.SkyCount + SkyWaxDrop.Pending < settings.skyWaxMax) SpawnSkyDrop();
         }
-
-        // Le point actif change tous les hillSwitchEvery points (cumulés des deux équipes)
-        int step = Mathf.FloorToInt((teams[0].score + teams[1].score) / Mathf.Max(1f, settings.hillSwitchEvery));
-        int want = (firstHill + step) % hills.Length;
-        if (hills.Length > 1 && want != activeHill) SwitchHill(want);
 
         if (mapKind == MapKind.Forest)
         {
@@ -397,22 +412,43 @@ public class GameManager : MonoBehaviour
         }
 
         foreach (var t in teams)
-            if (t.score >= settings.scoreToWin) { EndMatch(t); return; }
-        if (matchTimeLeft <= 0f)
-        {
-            matchTimeLeft = 0f;
-            float b = teams[0].score, r = teams[1].score;
-            EndMatch(Mathf.Approximately(b, r) ? null : b > r ? teams[0] : teams[1]);
-        }
+            if (t.score >= settings.scoreToWin) { EndRound(t); return; }
     }
 
-    void SwitchHill(int idx)
+    /// <summary>Une bougie s'est éteinte : l'autre équipe marque.</summary>
+    public void OnCandleKilled(Candle victim)
     {
-        hills[activeHill].SetActive(false);
-        activeHill = idx;
-        hills[activeHill].SetActive(true);
-        Popup(hills[activeHill].transform.position, "NOUVEAU POINT !", Hill.NeutralFlame, 1.5f);
-        hud.Announce("LE POINT SE DÉPLACE !", Hill.NeutralFlame);
+        if (!Playing) return;
+        var t = OtherTeam(victim.team);
+        t.kills++;
+        t.score = Mathf.Min(settings.scoreToWin, t.score + settings.killPoints);
+        hud.Announce($"{t.name} ÉTEINT {victim.team.name} : +{settings.killPoints:0} POINT", t.color);
+    }
+
+    void EndRound(Team w)
+    {
+        roundWinner = w;
+        w.roundsWon++;
+        foreach (var t in teams) t.candle.combat.Interrupt();
+        if (w.roundsWon >= settings.roundsToWin || round >= settings.roundsTotal) { EndMatch(w); return; }
+        SetPhase(Phase.RoundOver);
+    }
+
+    /// <summary>Nouvelle manche sur la même carte : bougies rallumées au départ, zone refermée, points remis à zéro.</summary>
+    void StartNextRound()
+    {
+        round++;
+        roundTime = 0f;
+        foreach (var t in teams) { t.score = 0f; t.candle.ResetForRound(); }
+        foreach (var h in hills) h.SetActive(false);
+        activeHill = Random.Range(0, hills.Length);
+        foreach (var b in FindObjectsByType<WaxBlob>(FindObjectsSortMode.None)) Destroy(b.gameObject);
+        foreach (var d in FindObjectsByType<SkyWaxDrop>(FindObjectsSortMode.None)) Destroy(d.gameObject);
+        foreach (var r in new List<RainZone>(RainZone.All)) if (r != null) Destroy(r.gameObject);
+        skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
+        rainTimer = Random.Range(settings.rainMinInterval * 0.4f, settings.rainMinInterval);
+        foreach (var st in seats) st.Lock();
+        SetPhase(Phase.Countdown);
     }
 
     /// <summary>La bougie est-elle sous une averse ? (forêt uniquement)</summary>
@@ -421,6 +457,7 @@ public class GameManager : MonoBehaviour
     void EndMatch(Team w)
     {
         winner = w;
+        roundWinner = w;
         SetPhase(Phase.GameOver);
         foreach (var t in teams) t.candle.combat.Interrupt();
     }
