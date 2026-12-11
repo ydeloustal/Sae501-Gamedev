@@ -29,7 +29,10 @@ public class Maze : MonoBehaviour
     public Vector2Int TileOf(Vector2 p) => new Vector2Int(Mathf.RoundToInt(p.x / ts + (W - 1) / 2f), Mathf.RoundToInt(p.y / ts + (H - 1) / 2f));
 
     /// <summary>Rangées basses des deux places 2×2 (points à capturer) : une en bas, une en haut.</summary>
-    int[] PlazaRows => new[] { 1, Mathf.Max(2, rows - 3) };
+    /// <summary>Rangée centrale : la place de la zone (2 cellules × 3 rangées) est centrée dessus, au milieu exact de la carte.</summary>
+    int MidRow => rows / 2;
+    /// <summary>Rangées de la place centrale.</summary>
+    int[] PlazaRows => new[] { MidRow - 1, MidRow, MidRow + 1 };
 
     // =====================================================================
     // Génération
@@ -79,8 +82,9 @@ public class Maze : MonoBehaviour
 
         if (kind == MapKind.Maze) PickBreakableWalls(s, rng);
 
-        var pr = PlazaRows;
-        hillCenters = new[] { TileCenter(3 * Half, 3 * (pr[0] + 1)), TileCenter(3 * Half, 3 * (pr[1] + 1)) };
+        // Une seule zone, au centre de la carte
+        int mr = MidRow;
+        hillCenters = new[] { (TileCenter(3 * Half, 3 * mr + 1) + TileCenter(3 * Half, 3 * mr + 2)) * 0.5f };
 
         sawRails.Clear();
         if (kind == MapKind.Maze) PlaceWallFeatures(s, rng);
@@ -120,7 +124,7 @@ public class Maze : MonoBehaviour
     {
         var pr = PlazaRows;
         var used = new HashSet<Vector2Int> { new Vector2Int(1, rows / 2), new Vector2Int(0, rows / 2) };
-        foreach (int r in pr) { used.Add(new Vector2Int(Half - 1, r)); used.Add(new Vector2Int(Half - 1, r + 1)); }
+        foreach (int r in pr) used.Add(new Vector2Int(Half - 1, r));
 
         bool FarFromUsed(Vector2Int c)
         {
@@ -208,9 +212,10 @@ public class Maze : MonoBehaviour
         for (int cy = 0; cy < rows - 1; cy++)
             if (!vOpen[cx, cy] && rng.NextDouble() < s.extraPassages) vOpen[cx, cy] = true;
 
-        // 3) Deux places 2×2 au centre (bas et haut) pour les points à capturer
+        // 3) Une place 2 × 3 au centre exact de la carte pour la zone à capturer
         var pr = PlazaRows;
-        foreach (int r in pr) vOpen[half - 1, r] = true;
+        vOpen[half - 1, pr[0]] = true;
+        vOpen[half - 1, pr[1]] = true;
 
         // 4) Miroir gauche → droite
         for (int cx = 0; cx < half - 1; cx++)
@@ -223,7 +228,7 @@ public class Maze : MonoBehaviour
         // 5) Passages entre les camps
         for (int cy = 0; cy < rows; cy++)
         {
-            bool forced = cy == 1 || cy == rows - 2 || cy == pr[0] || cy == pr[0] + 1 || cy == pr[1] || cy == pr[1] + 1;
+            bool forced = cy == 1 || cy == rows - 2 || System.Array.IndexOf(pr, cy) >= 0;
             hOpen[half - 1, cy] = forced || rng.NextDouble() < s.crossPassageChance;
         }
 

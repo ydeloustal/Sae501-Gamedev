@@ -139,6 +139,8 @@ public class Candle : MonoBehaviour
         stunTimer = Mathf.Max(0, stunTimer - dt);
         knockTimer = Mathf.Max(0, knockTimer - dt);
         flashTimer = Mathf.Max(0, flashTimer - dt);
+        popupTimer -= dt;
+        if (popupTimer <= 0f && (dmgAccum >= 1f || healAccum >= 1f)) FlushPopups();
 
         if (GameManager.I.Playing)
         {
@@ -446,10 +448,31 @@ public class Candle : MonoBehaviour
     {
         if (Immune || dead) return;
         hp -= d;
+        dmgAccum += d;
+        if (dmgAccum >= 3f || hp <= 0f) FlushPopups();   // gros coup : affiché tout de suite
         if (hp <= 0f) Die();
     }
 
-    public void Heal(float amount) => hp = Mathf.Min(MaxHp, hp + amount);
+    public void Heal(float amount)
+    {
+        float gained = Mathf.Min(MaxHp, hp + amount) - hp;
+        if (gained <= 0f) return;
+        hp += gained;
+        healAccum += gained;
+        if (healAccum >= 3f) FlushPopups();
+    }
+
+    // Popups de dégâts et de soin : les petites valeurs (feu, brûlure…) sont cumulées
+    float dmgAccum, healAccum, popupTimer;
+
+    void FlushPopups()
+    {
+        var hud = GameManager.I.hud;
+        if (dmgAccum >= 0.5f) hud.Number(Pos + new Vector2(-0.95f, 0.1f), "-" + Mathf.RoundToInt(dmgAccum), new Color(1f, 0.42f, 0.32f), dmgAccum >= 10f ? 1.35f : 1.1f);
+        if (healAccum >= 0.5f) hud.Number(Pos + new Vector2(0.95f, 0.1f), "+" + Mathf.RoundToInt(healAccum), new Color(0.5f, 1f, 0.55f), 1.1f);
+        if (dmgAccum >= 0.5f || healAccum >= 0.5f) popupTimer = 0.35f;
+        dmgAccum = healAccum = 0f;
+    }
 
     public void Stun(float d)
     {

@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 [DefaultExecutionOrder(-100)]
 public class GameManager : MonoBehaviour
 {
-    public enum Phase { Title, ClassSelect, MapSelect, Countdown, Playing, RoundOver, GameOver }
+    public enum Phase { Title, ClassSelect, MapSelect, MapRoulette, Countdown, Playing, RoundOver, GameOver }
 
     public static GameManager I;
     static bool startInSelect;
@@ -19,6 +19,17 @@ public class GameManager : MonoBehaviour
     static int lastMap;
     static int forcedSeed;
     static bool? shadowOverride;
+
+    /// <summary>État gardé d'une manche à l'autre : la scène est rechargée (nouvelle carte, tout repart de zéro).</summary>
+    class RoundCarry
+    {
+        public int round;
+        public readonly int[] wins = new int[2];
+        public readonly MoverClass[] mover = new MoverClass[2];
+        public readonly FighterClass[] fighter = new FighterClass[2];
+        public MapKind map;
+    }
+    static RoundCarry carry;
 
     public CombatSettings settings = new CombatSettings();
 
@@ -40,6 +51,12 @@ public class GameManager : MonoBehaviour
     public readonly bool[] mapDone = new bool[4];
     public static readonly string[] MapNames = { "LABYRINTHE", "FORÊT" };
     public Team winner;
+    /// <summary>Roulette en cas d'égalité au vote : carte surlignée, carte tirée, roulette arrêtée.</summary>
+    public int rouletteIndex, roulettePick;
+    public bool RouletteStopped { get; private set; }
+    const int RouletteSpins = 14;
+    const float RouletteFirstStep = 0.05f, RouletteSlowdown = 1.18f, RouletteHold = 1.4f;
+    static float RouletteSpinTime => RouletteFirstStep * (Mathf.Pow(RouletteSlowdown, RouletteSpins) - 1f) / (RouletteSlowdown - 1f);
     public bool HillOpen => hills != null && hills[activeHill].active;
     public float HillOpensIn => Mathf.Max(0f, settings.hillAppearAt - roundTime);
     public Maze maze;
@@ -87,6 +104,21 @@ public class GameManager : MonoBehaviour
         BuildSeats();
         phase = startInSelect ? Phase.ClassSelect : Phase.Title;
         startInSelect = false;
+        if (carry != null) StartCarriedRound();
+    }
+
+    /// <summary>Manche suivante : mêmes classes et même type de carte, nouvelle génération, manches gagnées conservées.</summary>
+    void StartCarriedRound()
+    {
+        var c = carry;
+        carry = null;
+        for (int i = 0; i < 2; i++) { teams[i].moverClass = c.mover[i]; teams[i].fighterClass = c.fighter[i]; }
+        for (int i = 0; i < 4; i++) classDone[i] = mapDone[i] = true;
+        BuildMap(c.map);
+        round = c.round;
+        for (int i = 0; i < 2; i++) teams[i].roundsWon = c.wins[i];
+        foreach (var st in seats) st.Lock();
+        SetPhase(Phase.Countdown);
     }
 
     // ---------- Construction ----------
@@ -302,16 +334,31 @@ public class GameManager : MonoBehaviour
             case Phase.MapSelect:
                 if (UpdateChoices(mapChoice, mapDone, 2))
                 {
-                    // Majorité des votes ; égalité → tirage au sort
+                    // Majorité des votes ; égalité → roulette
                     int forest = 0;
                     foreach (int v in mapChoice) if (v == 1) forest++;
-                    int pick = forest > 2 ? 1 : forest < 2 ? 0 : Random.Range(0, 2);
-                    lastMap = pick;
-                    BuildMap(pick == 0 ? MapKind.Maze : MapKind.Forest);
-                    foreach (var st in seats) st.Lock();
-                    SetPhase(Phase.Countdown);
+                    if (forest == 2)
+                    {
+                        roulettePick = Random.Range(0, 2);
+                        rouletteIndex = (roulettePick + RouletteSpins) % 2;
+                        RouletteStopped = false;
+                        SetPhase(Phase.MapRoulette);
+                    }
+                    else StartMap(forest > 2 ? 1 : 0);
                 }
                 break;
+
+            case Phase.MapRoulette:
+            {
+                // Le surlignage passe d'une carte à l'autre de plus en plus lentement, puis s'arrête sur la carte tirée
+                float t = phaseTime;
+                int k = 0;
+                while (k < RouletteSpins && t >= RouletteFirstStep * Mathf.Pow(RouletteSlowdown, k)) { t -= RouletteFirstStep * Mathf.Pow(RouletteSlowdown, k); k++; }
+                rouletteIndex = (roulettePick + RouletteSpins - k) % 2;
+                RouletteStopped = k >= RouletteSpins;
+                if (phaseTime >= RouletteSpinTime + RouletteHold) StartMap(roulettePick);
+                break;
+            }
 
             case Phase.Countdown:
                 if (phaseTime >= settings.countdown)
@@ -372,6 +419,14 @@ public class GameManager : MonoBehaviour
 
     public static int LastMapVote => lastMap;
 
+    void StartMap(int pick)
+    {
+        lastMap = pick;
+        BuildMap(pick == 0 ? MapKind.Maze : MapKind.Forest);
+        foreach (var st in seats) st.Lock();
+        SetPhase(Phase.Countdown);
+    }
+
     void SetPhase(Phase p)
     {
         phase = p;
@@ -421,8 +476,7 @@ public class GameManager : MonoBehaviour
         if (!Playing) return;
         var t = OtherTeam(victim.team);
         t.kills++;
-        t.score = Mathf.Min(settings.scoreToWin, t.score + settings.killPoints);
-        hud.Announce($"{t.name} ÉTEINT {victim.team.name} : +{settings.killPoints:0} POINT", t.color);
+        EndRound(t);   // éteindre la bougie ennemie gagne la manche
     }
 
     void EndRound(Team w)
@@ -437,18 +491,15 @@ public class GameManager : MonoBehaviour
     /// <summary>Nouvelle manche sur la même carte : bougies rallumées au départ, zone refermée, points remis à zéro.</summary>
     void StartNextRound()
     {
-        round++;
-        roundTime = 0f;
-        foreach (var t in teams) { t.score = 0f; t.candle.ResetForRound(); }
-        foreach (var h in hills) h.SetActive(false);
-        activeHill = Random.Range(0, hills.Length);
-        foreach (var b in FindObjectsByType<WaxBlob>(FindObjectsSortMode.None)) Destroy(b.gameObject);
-        foreach (var d in FindObjectsByType<SkyWaxDrop>(FindObjectsSortMode.None)) Destroy(d.gameObject);
-        foreach (var r in new List<RainZone>(RainZone.All)) if (r != null) Destroy(r.gameObject);
-        skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
-        rainTimer = Random.Range(settings.rainMinInterval * 0.4f, settings.rainMinInterval);
-        foreach (var st in seats) st.Lock();
-        SetPhase(Phase.Countdown);
+        // Tout repart de zéro : réapparition, PV, recharges, nouvelle carte (même type)
+        carry = new RoundCarry { round = round + 1, map = mapKind };
+        for (int i = 0; i < 2; i++)
+        {
+            carry.wins[i] = teams[i].roundsWon;
+            carry.mover[i] = teams[i].moverClass;
+            carry.fighter[i] = teams[i].fighterClass;
+        }
+        Reload(toSelect: false);
     }
 
     /// <summary>La bougie est-elle sous une averse ? (forêt uniquement)</summary>

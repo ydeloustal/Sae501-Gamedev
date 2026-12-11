@@ -216,8 +216,6 @@ public class CombatSettings
     public float rainMinHp = 1f;
 
     [Header("Manches et zone")]
-    [Tooltip("Points pour avoir éteint la bougie ennemie")]
-    public float killPoints = 1f;
     [Tooltip("La zone apparaît après ce temps de manche (s)")]
     public float hillAppearAt = 60f;
     public float hillRadius = 2.4f;
