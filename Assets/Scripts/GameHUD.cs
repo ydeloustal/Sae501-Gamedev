@@ -78,9 +78,19 @@ public class GameHUD : MonoBehaviour
     void UpdateCenter()
     {
         var phase = gm.phase;
-        bool on = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect;
+        bool roulette = phase == GameManager.Phase.MapRoulette;
+        bool on = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect || roulette;
         center.SetActive(on);
         if (!on) return;
+        if (roulette)
+        {
+            // Machine à sous : le nom défile, puis s'arrête sur la carte tirée
+            string name = GameManager.MapNames[gm.rouletteIndex];
+            centerSub.text = gm.RouletteStopped ? $"<color=#FFD159>{name} !</color>" : $"ÉGALITÉ : TIRAGE AU SORT…  <color=#FFD159>{name}</color>";
+            for (int i = 0; i < 4; i++) pips[i].color = gm.seats[i].team.color;
+            centerCount.text = "";
+            return;
+        }
         bool[] done = phase == GameManager.Phase.ClassSelect ? gm.classDone : gm.mapDone;
         centerSub.text = phase == GameManager.Phase.ClassSelect ? "CHOIX DES CLASSES" : "VOTE DE LA CARTE";
         int n = 0;
@@ -104,6 +114,12 @@ public class GameHUD : MonoBehaviour
     public void Popup(Vector2 world, string text, Color color, float scale)
     {
         if (!PopupsEnabled) return;
+        Number(world, text, color, scale);
+    }
+
+    /// <summary>Chiffre flottant (dégâts, soin) : toujours affiché.</summary>
+    public void Number(Vector2 world, string text, Color color, float scale)
+    {
         var t = UI.Label(popupLayer, text, Vector2.zero, new Vector2(400, 60), Mathf.RoundToInt(28 * scale), color, TextAnchor.MiddleCenter, true);
         t.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.8f);
         popups.Add(new PopupItem { text = t, world = world, color = color });
@@ -429,7 +445,7 @@ public class SeatHUD
     public void Update()
     {
         var phase = gm.phase;
-        bool selecting = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect;
+        bool selecting = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect || phase == GameManager.Phase.MapRoulette;
         game.gameObject.SetActive(phase == GameManager.Phase.Countdown || phase == GameManager.Phase.Playing || phase == GameManager.Phase.RoundOver || phase == GameManager.Phase.GameOver);
         select.gameObject.SetActive(selecting);
         big.text = sub.text = "";
@@ -449,6 +465,7 @@ public class SeatHUD
                 UpdateClassSelect();
                 break;
             case GameManager.Phase.MapSelect:
+            case GameManager.Phase.MapRoulette:
                 UpdateMapSelect();
                 break;
             case GameManager.Phase.Countdown:
@@ -536,7 +553,7 @@ public class SeatHUD
             readyBig.color = slot.team.color;
             readyWait.text = count >= 4 ? "Tout le monde est prêt !" : $"En attente des autres joueurs…  ({count}/4 prêts)";
             readyRules.text =
-                $"Éteignez la bougie ennemie : <b><color=#FFD159>+{S.killPoints:0} point</color></b>\n" +
+                $"Éteignez la bougie ennemie : <b><color=#FFD159>manche gagnée</color></b>\n" +
                 $"À {Clock(S.hillAppearAt)}, une <b>zone</b> s'ouvre : restez-y <b>seuls</b> pour la prendre, puis <b><color=#FFD159>+{S.pointsPerSecond:0} point / s</color></b>\n" +
                 $"<b>{S.scoreToWin:0} points</b> = manche gagnée  ·  <b>{S.roundsToWin} manches sur {S.roundsTotal}</b> pour gagner la partie";
         }
@@ -684,11 +701,14 @@ public class SeatHUD
 
     void UpdateMapSelect()
     {
-        int choice = gm.mapChoice[slot.seat];
-        bool done = gm.mapDone[slot.seat];
+        bool roulette = gm.phase == GameManager.Phase.MapRoulette;
+        int choice = roulette ? gm.rouletteIndex : gm.mapChoice[slot.seat];
+        bool done = roulette ? gm.RouletteStopped : gm.mapDone[slot.seat];
         var votes = new int[2];
         for (int i = 0; i < 4; i++) if (gm.mapDone[i]) votes[gm.mapChoice[i]]++;
-        selHeader.text = $"{slot.Name} · ÉQUIPE {slot.team.name}<color=#A8A8B8> · VOTE DE LA CARTE</color>";
+        selHeader.text = roulette
+            ? $"{slot.Name} · ÉQUIPE {slot.team.name}<color=#FFD159> · ÉGALITÉ : TIRAGE AU SORT</color>"
+            : $"{slot.Name} · ÉQUIPE {slot.team.name}<color=#A8A8B8> · VOTE DE LA CARTE</color>";
         string[] icons = { "maze", "tree" };
         Color[] accents = { new Color(0.75f, 0.7f, 0.65f), new Color(0.45f, 0.85f, 0.4f) };
         for (int i = 0; i < 2; i++)
@@ -697,11 +717,17 @@ public class SeatHUD
         SetName(GameManager.MapNames[choice], accents[choice], "");
         SetChips("");
         rowShift = 0f;
-        selStats.text = $"Kill : +{gm.settings.killPoints:0} pt  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
+        selStats.text = $"Kill = manche gagnée  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
         for (int i = 0; i < 3; i++) SetRow(i, false, MapInfo[choice][i], "", TextDim);
         SetSpecial("RÈGLE", false, icons[choice], "VOTE", "La carte la plus votée est jouée (égalité : tirage au sort).");
         selConstraint.text = "";
-        SetHint(gm.mapDone);
+        if (roulette)
+        {
+            readyPanel.SetActive(false);
+            readyBadge.gameObject.SetActive(false);
+            selHint.text = gm.RouletteStopped ? $"<b><color=#FFD159>Carte tirée : {GameManager.MapNames[gm.roulettePick]}</color></b>" : "2 votes partout : la roulette décide…";
+        }
+        else SetHint(gm.mapDone);
     }
 
     // ---------- HUD de jeu ----------

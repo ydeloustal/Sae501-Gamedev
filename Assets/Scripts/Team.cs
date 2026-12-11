@@ -6,7 +6,7 @@ public class PlayerSlot
     public readonly int seat;        // 0 = J1 bas, 1 = J2 haut, 2 = J3 gauche, 3 = J4 droite
     public readonly int[] buttons;   // [gauche, milieu, droite]
     public Team team;
-    bool locked;
+    bool locked, sidesLocked;
 
     public PlayerSlot(int seat, int left, int middle, int right)
     {
@@ -28,14 +28,19 @@ public class PlayerSlot
 
     bool RawAny => ArcadeInput.Held(buttons[0]) || ArcadeInput.Held(buttons[1]) || ArcadeInput.Held(buttons[2]);
     bool Locked { get { if (locked && !RawAny) locked = false; return locked; } }
+    bool SidesLocked { get { if (sidesLocked && !ArcadeInput.Held(buttons[0]) && !ArcadeInput.Held(buttons[2])) sidesLocked = false; return sidesLocked; } }
+    bool Blocked(int i) => Locked || (i != 1 && SidesLocked);
 
-    public bool Held(int i) => !Locked && ArcadeInput.Held(buttons[i]);
-    public bool Down(int i) => !Locked && ArcadeInput.Down(buttons[i]);
-    public bool Up(int i) => !Locked && ArcadeInput.Up(buttons[i]);
+    public bool Held(int i) => !Blocked(i) && ArcadeInput.Held(buttons[i]);
+    public bool Down(int i) => !Blocked(i) && ArcadeInput.Down(buttons[i]);
+    public bool Up(int i) => !Blocked(i) && ArcadeInput.Up(buttons[i]);
     public bool AnyDown => Down(0) || Down(1) || Down(2);
 
     /// <summary>Ignore les entrées de ce joueur jusqu'à ce que ses 3 boutons soient relâchés.</summary>
     public void Lock() => locked = true;
+
+    /// <summary>Ignore Gauche et Droite jusqu'à ce qu'ils soient relâchés ; Milieu (avancer) reste actif.</summary>
+    public void LockSides() => sidesLocked = true;
 }
 
 public class Team

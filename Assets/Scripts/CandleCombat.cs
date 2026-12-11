@@ -118,7 +118,8 @@ public class CandleCombat : MonoBehaviour
                 int b = pending;
                 pending = -1;
                 if (b == 0) Push();
-                else StartMain();
+                // Droite : rien au moment de l'appui ; l'attaque part au relâchement (normale, ou chargée si la charge est pleine)
+                else if (!s.Held(2)) StartMain();
             }
         }
 
@@ -135,6 +136,8 @@ public class CandleCombat : MonoBehaviour
             chargeHeld = false;
             chargeTime = 0f;
             if (ready) StartCharged();
+            // Relâché avant la fin de la charge : attaque de base (si l'accord est encore en attente, il s'en charge)
+            else if (pending != 2 && !s.Held(0)) StartMain();
         }
 
         // Bouton du milieu

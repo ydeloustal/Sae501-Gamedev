@@ -33,9 +33,10 @@ Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque :
 - **Forêt** : arène avec des arbres. Boule de feu ou foudre = l'arbre prend feu. Averses en courbes de
   Bézier qui traversent la carte ; dessous, la fonte est ×6 et passe sous le minimum de PV.
 
-**But** : partie en 3 manches, la première équipe à 2 manches gagne. Dans une manche, éteindre la bougie ennemie
-rapporte 1 point ; après 1 minute, une zone s'ouvre (un des deux emplacements, bas ou haut) : y rester seul la passe
-à sa couleur, puis elle rapporte 1 point par seconde. 30 points = manche gagnée.
+**But** : partie en 3 manches, la première équipe à 2 manches gagne. Une manche se gagne en **éteignant la bougie
+ennemie**, ou à **30 points** : après 1 minute, une zone s'ouvre au centre de la carte ; y rester seul la passe à sa
+couleur, puis elle rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
+Égalité au vote de la carte : une roulette départage.
 
 ## Lancer / tester
 

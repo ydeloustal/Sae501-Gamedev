@@ -29,7 +29,7 @@ public class CandleMovement : MonoBehaviour
         // Combo Gauche + Droite (appuyés presque en même temps) = capacité spéciale
         if ((dl && s.Held(2) && t - lastDownR <= S.comboWindow) || (dr && s.Held(0) && t - lastDownL <= S.comboWindow))
         {
-            s.Lock();
+            s.LockSides();   // Milieu reste actif : maintenu pendant le dash, on avance dès qu'il se termine
             c.UseMoverSpecial();
             speedCmd = 0f;
             return;
