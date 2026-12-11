@@ -42,7 +42,7 @@ public class Candle : MonoBehaviour
     float noiseSeed;
 
     Transform visual;
-    SpriteRenderer body, flame, flameCore, stunRing, shieldBubble, chargeRing, markIcon;
+    SpriteRenderer body, flame, flameCore, stunRing, shieldBubble, chargeRing, markIcon, hpBack, hpFill;
     Color bodyColor;
 
     static CombatSettings S => GameManager.I.settings;
@@ -70,7 +70,9 @@ public class Candle : MonoBehaviour
     public Vector2 DashVelocity => mobility == Mobility.TankDash || mobility == Mobility.BanditDash ? dashVel : Vector2.zero;
     public float SpeedMult => (MoverClass switch { MoverClass.Tank => S.tankSpeedMult, MoverClass.Bandit => S.banditSpeedMult, _ => 1f })
                               * (combat.Boosted ? S.warBoostSpeed : 1f);
-    public float TurnMult => MoverClass == MoverClass.Tank ? S.tankTurnMult : 1f;
+    public float TurnMult => (MoverClass == MoverClass.Tank ? S.tankTurnMult : 1f)
+                             * (team.fighterClass == FighterClass.Assassin ? S.assTurnMult : 1f)
+                             * (combat.BoltCharging ? S.boltTurnMult : 1f);
 
     public void Init(Team t)
     {
@@ -107,7 +109,11 @@ public class Candle : MonoBehaviour
         shieldBubble.enabled = false;
         chargeRing = Shapes.Sprite(transform, "Charge", Shapes.ThinRing, new Color(0.8f, 0.6f, 1f), 16, false, default, 1f);
         chargeRing.enabled = false;
-        markIcon = Shapes.Sprite(transform, "Mark", Shapes.Icon("mark"), new Color(0.65f, 1f, 0.5f), 17, false, new Vector2(0, 0.75f), 0.45f);
+        markIcon = Shapes.Sprite(transform, "Mark", Shapes.Icon("mark"), new Color(0.65f, 1f, 0.5f), 17, false, new Vector2(0, 1.1f), 0.45f);
+        // Barre de vie au-dessus de la bougie (ne tourne pas avec elle)
+        hpBack = Shapes.Sprite(transform, "HpBack", Shapes.Square, new Color(0f, 0f, 0f, 0.75f), 18, false, new Vector2(0, HpBarY), 1f);
+        hpBack.transform.localScale = new Vector3(HpBarW + 0.08f, 0.24f, 1f);
+        hpFill = Shapes.Sprite(transform, "HpFill", Shapes.Square, t.color, 19, false, new Vector2(0, HpBarY), 1f);
         markIcon.enabled = false;
 
         lamp = gameObject.AddComponent<Light2D>();
@@ -311,7 +317,8 @@ public class Candle : MonoBehaviour
     /// <summary>Percuté par le dash du Tank : projeté en arrière et étourdi.</summary>
     public void Rammed(Vector2 dir)
     {
-        Stun(S.tankRamStun);
+        // Projeté sans étourdissement : il n'est étourdi que s'il percute un mur (UpdateRammed)
+        combat.InterruptAttack();
         Knock(dir * S.tankRamSpeed, S.tankRamKnockTime);
         rammedTimer = S.tankRamKnockTime;
         rammedDir = dir;
@@ -502,7 +509,20 @@ public class Candle : MonoBehaviour
         visual.gameObject.SetActive(false);
         lamp.enabled = false;
         rb.linearVelocity = Vector2.zero;
-        GameManager.I.Popup(Pos, "ÉTEINTE !", team.color, 1.4f);
+        GameManager.I.OnCandleKilled(this);
+    }
+
+    /// <summary>Début de manche : bougie rallumée à son point de départ, toutes les recharges remises à zéro.</summary>
+    public void ResetForRound()
+    {
+        EndMobility();
+        mobility = Mobility.None;
+        mobilityTimer = 0f;
+        specialCd = 0f;
+        stunTimer = knockTimer = leapTimer = rammedTimer = markTimer = flashTimer = 0f;
+        markedBy = null;
+        combat.ResetForRound();
+        Respawn();
     }
 
     void Respawn()
@@ -516,13 +536,23 @@ public class Candle : MonoBehaviour
         visual.gameObject.SetActive(true);
         lamp.enabled = true;
         combat.Interrupt();
-        GameManager.I.Popup(Pos, "RALLUMÉE", team.color);
     }
 
     // ---------- Visuels ----------
 
+    const float HpBarW = 1.1f, HpBarY = 0.75f;
+
     void UpdateVisuals()
     {
+        hpBack.enabled = hpFill.enabled = !dead;
+        if (!dead)
+        {
+            float f = HpFrac;
+            hpFill.transform.localScale = new Vector3(HpBarW * f, 0.16f, 1f);
+            hpFill.transform.localPosition = new Vector3(-HpBarW * 0.5f * (1f - f), HpBarY, 0f);
+            hpFill.color = f < 0.25f ? Color.Lerp(team.color, Color.white, Mathf.PingPong(Time.time * 3f, 1f)) : team.color;
+        }
+
         visual.localRotation = Quaternion.Euler(0, 0, facing - 90f);
 
         float n = Mathf.PerlinNoise(Time.time * 6f, noiseSeed);

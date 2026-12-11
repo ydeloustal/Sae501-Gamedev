@@ -1,6 +1,6 @@
 # MeltOut (refonte de ProtoSae)
 
-King of the Hill 2 contre 2 pour la table cocktail Anatidae (Unity 6000.3, URP 2D, WebGL).
+Combat 2 contre 2 en manches (kills + zone à capturer) pour la table cocktail Anatidae (Unity 6000.3, URP 2D, WebGL).
 Tout le monde est construit par code au lancement (`GameManager`), aucune scène à éditer.
 
 ## Déroulé
@@ -15,15 +15,15 @@ Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque :
 
 | Déplacement | Caractéristiques | Capacité |
 |---|---|---|
-| Tank (armure) | 150 PV, fond jusqu'à 75, vitesse/rotation -15 % | Dash défensif immunisé (poussé : étourdi 1 s). Mur fissuré percuté : démoli d'un coup, dash rechargé. Ennemi percuté : projeté et étourdi 2 s ; s'il heurte un mur pendant la projection : étourdi 4 s et -15 PV |
-| Magicien (cape, étoiles) | 100 PV, fond jusqu'à 50 | Éclair sur soi (zone : étourdit 3 s), 3 s de charge, téléportation loin de l'ennemi en le gardant en vue (poussé : étourdi 1 s) |
+| Tank (armure) | 150 PV, fond jusqu'à 75, vitesse/rotation -15 % | Dash défensif immunisé, recharge 10 s (poussé : étourdi 1 s). Mur fissuré percuté : démoli d'un coup, dash rechargé. Ennemi percuté : projeté, sans étourdissement ; s'il heurte un mur pendant la projection : étourdi 2 s et -15 PV |
+| Magicien (cape, étoiles) | 75 PV, fond jusqu'à 35 | Éclair sur soi (zone : étourdit 3 s), 3 s de charge, téléportation loin de l'ennemi en le gardant en vue (poussé : étourdi 1 s) |
 | Bandit (bandana) | 75 PV, fond jusqu'à 30, vitesse +30 % | Après 1 s de préparation, dash dans le dos de l'ennemi à moyenne distance sans mur (poussé : étourdi 2 s) |
 
 | Attaque | Gauche | Milieu | Droite (maintenir = charger) | Capacité |
 |---|---|---|---|---|
-| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit) | Hache 13 dégâts / 1,3 s · chargée 1,5 s : tourbillon autour de soi, 15 dégâts | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
-| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu (plus grosse) · chargée 1 s : grosse boule de feu, 15 dégâts | Foudre : rayon, étourdit 3 s |
-| Assassin (capuche, dague) | Coup bas (poussée, recharge 3 s ; dans le dos : étourdit 1 s) | Contre 0,1 s (annule une attaque, coup suivant x2, ralentit) | Dague 5 dégâts / 0,3 s, -20 % portée, +50 % dans le dos · chargée 1,5 s : bond en avant (distance moyenne), 10 dégâts à l'ennemi touché | Marque 5 s : +50 % de dégâts reçus, vol de vie 50 % |
+| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit) | Hache 13 dégâts / 1,3 s · chargée 1 s : tourbillon autour de soi, 15 dégâts | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
+| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu (plus grosse) · chargée 1 s : grosse boule de feu, 15 dégâts | Foudre : 0,5 s de visée (trait affiché, rotation ralentie), puis rayon qui étourdit 3 s |
+| Assassin (capuche, dague) | Coup bas (poussée, recharge 3 s ; dans le dos : étourdit 1 s) | Contre 0,3 s (annule une attaque, coup suivant x2, ralentit) | Dague 7 dégâts / 0,3 s, -20 % portée, +50 % dans le dos, rotation de la bougie +10 % · chargée 1,5 s : bond en avant (distance moyenne), 10 dégâts à l'ennemi touché | Marque 5 s : +50 % de dégâts reçus, vol de vie 50 % |
 
 ## Cartes
 
@@ -33,7 +33,9 @@ Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque :
 - **Forêt** : arène avec des arbres. Boule de feu ou foudre = l'arbre prend feu. Averses en courbes de
   Bézier qui traversent la carte ; dessous, la fonte est ×6 et passe sous le minimum de PV.
 
-Deux points à capturer (bas/haut), un seul actif, il change tous les 100 points cumulés ; 250 points pour gagner.
+**But** : partie en 3 manches, la première équipe à 2 manches gagne. Dans une manche, éteindre la bougie ennemie
+rapporte 1 point ; après 1 minute, une zone s'ouvre (un des deux emplacements, bas ou haut) : y rester seul la passe
+à sa couleur, puis elle rapporte 1 point par seconde. 30 points = manche gagnée.
 
 ## Lancer / tester
 

@@ -48,6 +48,8 @@ public class Team
     public Vector2 spawn;
     public float spawnFacing;
     public float score;
+    public int roundsWon;
+    public int kills;
     public MoverClass moverClass;
     public FighterClass fighterClass;
 

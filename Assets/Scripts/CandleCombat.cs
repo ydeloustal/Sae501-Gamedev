@@ -31,7 +31,7 @@ public class CandleCombat : MonoBehaviour
     float chargeTime;
     bool chargeHeld;
 
-    SpriteRenderer hitbox, shield, parryRing, boltGlow, chargeFx, spinFx;
+    SpriteRenderer hitbox, shield, parryRing, boltGlow, boltAim, chargeFx, spinFx;
     static readonly List<Collider2D> overlaps = new();
 
     static CombatSettings S => GameManager.I.settings;
@@ -57,6 +57,8 @@ public class CandleCombat : MonoBehaviour
     /// <summary>Progression de la charge (0 → 1), 0 si on ne charge pas.</summary>
     public float ChargeFrac => chargeHeld ? Mathf.Clamp01(chargeTime / ChargeMax) : 0f;
     public bool Charged => chargeHeld && chargeTime >= ChargeMax;
+    /// <summary>Charge de la Foudre en cours (visée affichée, rotation ralentie).</summary>
+    public bool BoltCharging => atk != null && atkKind == AttackKind.Bolt && phase == 0;
 
     public void Init(Candle candle)
     {
@@ -69,6 +71,8 @@ public class CandleCombat : MonoBehaviour
         parryRing.enabled = false;
         boltGlow = Shapes.Sprite(transform, "BoltGlow", Shapes.Glow, new Color(1f, 0.95f, 0.4f, 0.8f), 15, false, default, 1.4f);
         boltGlow.enabled = false;
+        boltAim = Shapes.Sprite(transform, "BoltAim", Shapes.Square, new Color(1f, 0.95f, 0.4f, 0.5f), 12, false);
+        boltAim.enabled = false;
         chargeFx = Shapes.Sprite(transform, "ChargeFx", Shapes.ThinRing, Color.white, 15, false, default, 1f);
         chargeFx.enabled = false;
         spinFx = Shapes.Sprite(transform, "SpinFx", Shapes.Ring, new Color(1f, 0.6f, 0.3f, 0.85f), 15, false, default, 1f);
@@ -418,6 +422,27 @@ public class CandleCombat : MonoBehaviour
         }
     }
 
+    /// <summary>Point d'arrivée de la Foudre dans la direction actuelle (premier obstacle ou ennemi).</summary>
+    Vector2 BoltEnd(Vector2 origin, Vector2 dir)
+    {
+        foreach (var h in Physics2D.RaycastAll(origin, dir, S.boltRange))
+        {
+            if (h.collider.isTrigger || h.collider == c.col) continue;
+            var cand = h.collider.GetComponent<Candle>();
+            if (cand != null && cand.team == c.team) continue;
+            return h.point;
+        }
+        return origin + dir * S.boltRange;
+    }
+
+    /// <summary>Remet tout à zéro pour une nouvelle manche.</summary>
+    public void ResetForRound()
+    {
+        Interrupt();
+        pushCd = utilCd = specialCd = boostTimer = 0f;
+        hitMult = 1f;
+    }
+
     void CastBolt()
     {
         Vector2 dir = c.Dir;
@@ -509,6 +534,20 @@ public class CandleCombat : MonoBehaviour
             boltGlow.transform.localPosition = dir * (S.radius + atkRadius);
             boltGlow.color = atkKind == AttackKind.Bolt ? new Color(1f, 0.95f, 0.4f, 0.8f) : new Color(1f, 0.5f, 0.15f, 0.7f);
             boltGlow.transform.localScale = Vector3.one * (atkKind == AttackKind.Bolt ? 1.2f : atkRadius * 3f);
+        }
+
+        // Visée de la Foudre pendant sa charge : un trait du Mage jusqu'au premier obstacle
+        boltAim.enabled = BoltCharging;
+        if (boltAim.enabled)
+        {
+            Vector2 origin = c.Pos + dir * (S.radius + 0.05f);
+            Vector2 end = BoltEnd(origin, dir);
+            float len = (end - origin).magnitude;
+            float k = Mathf.Clamp01(phaseTime / Mathf.Max(0.01f, atk.windup * timeScale));
+            boltAim.transform.position = (Vector3)((origin + end) * 0.5f);
+            boltAim.transform.rotation = Quaternion.Euler(0, 0, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg);
+            boltAim.transform.localScale = new Vector3(len, Mathf.Lerp(0.1f, 0.24f, k), 1f);
+            boltAim.color = new Color(1f, 0.95f, 0.4f, 0.55f + 0.35f * k + 0.1f * Mathf.Sin(Time.time * 30f));
         }
     }
 }
