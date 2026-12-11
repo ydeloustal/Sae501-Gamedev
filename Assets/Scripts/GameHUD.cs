@@ -13,9 +13,13 @@ public class GameHUD : MonoBehaviour
     /// <summary>Épaisseur (px) réservée au HUD sur chaque bord de l'écran.</summary>
     public const float BandPx = 170f;
 
-    public static Font font;
+    public static Font font, fontBold;
     GameManager gm;
     readonly SeatHUD[] seatHuds = new SeatHUD[4];
+    // Centre de l'écran pendant la sélection : arène estompée, titre, joueurs prêts
+    GameObject center;
+    Text centerSub, centerCount;
+    readonly Image[] pips = new Image[4];
     RectTransform popupLayer;
     readonly List<PopupItem> popups = new();
 
@@ -24,7 +28,11 @@ public class GameHUD : MonoBehaviour
     public void Build(GameManager manager)
     {
         gm = manager;
-        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        // Police de la maquette (Rubik, licence OFL, Assets/Resources/Fonts) ; repli sur la police intégrée
+        font = Resources.Load<Font>("Fonts/Rubik-Regular");
+        fontBold = Resources.Load<Font>("Fonts/Rubik-Bold");
+        if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (fontBold == null) fontBold = font;
 
         var canvas = gameObject.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -39,7 +47,49 @@ public class GameHUD : MonoBehaviour
         popupLayer.anchorMax = Vector2.one;
         popupLayer.sizeDelta = Vector2.zero;
 
+        BuildCenter();
         for (int i = 0; i < 4; i++) seatHuds[i] = new SeatHUD(transform, gm, gm.seats[i]);
+    }
+
+    void BuildCenter()
+    {
+        var box = UI.RoundMask(UI.Img(transform, "SelectCenter", Shapes.Square, new Color(0.06f, 0.06f, 0.1f, 1f), Vector2.zero, new Vector2(1240, 400)), 18);
+        center = box.gameObject;
+        var art = Resources.Load<Texture2D>("UI/arena-bg");
+        if (art != null)
+        {
+            var raw = UI.Rect(box.transform, "Arena", Vector2.zero, new Vector2(1240, 400)).gameObject.AddComponent<RawImage>();
+            raw.texture = art;
+            raw.color = new Color(1, 1, 1, 0.22f);
+            raw.raycastTarget = false;
+            // recadrage « cover » : l'image garde ses proportions
+            float aspect = (float)art.width / art.height, want = 1240f / 400f;
+            raw.uvRect = aspect > want ? new Rect((1f - want / aspect) / 2f, 0f, want / aspect, 1f)
+                                       : new Rect(0f, (1f - aspect / want) / 2f, 1f, aspect / want);
+        }
+        UI.Label(box.transform, "MELTOUT", new Vector2(0, 52), new Vector2(1000, 80), 64, new Color(1f, 0.82f, 0.35f), TextAnchor.MiddleCenter, true);
+        centerSub = UI.Label(box.transform, "CHOIX DES CLASSES", new Vector2(0, -8), new Vector2(1000, 30), 22, Color.white, TextAnchor.MiddleCenter, true);
+        for (int i = 0; i < 4; i++)
+            pips[i] = UI.Img(box.transform, "Pip", Shapes.Circle, Color.gray, new Vector2(-80 + 28 * i, -56), new Vector2(18, 18));
+        centerCount = UI.Label(box.transform, "", new Vector2(70, -56), new Vector2(160, 24), 18, new Color(0.79f, 0.79f, 0.84f), TextAnchor.MiddleLeft);
+        center.SetActive(false);
+    }
+
+    void UpdateCenter()
+    {
+        var phase = gm.phase;
+        bool on = phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect;
+        center.SetActive(on);
+        if (!on) return;
+        bool[] done = phase == GameManager.Phase.ClassSelect ? gm.classDone : gm.mapDone;
+        centerSub.text = phase == GameManager.Phase.ClassSelect ? "CHOIX DES CLASSES" : "VOTE DE LA CARTE";
+        int n = 0;
+        for (int i = 0; i < 4; i++)
+        {
+            if (done[i]) n++;
+            pips[i].color = done[i] ? gm.seats[i].team.color : new Color(0.23f, 0.23f, 0.28f);
+        }
+        centerCount.text = $"{n} / 4 prêts";
     }
 
     /// <summary>Annonce brève affichée devant chaque joueur (orientée vers lui).</summary>
@@ -70,6 +120,7 @@ public class GameHUD : MonoBehaviour
             p.text.transform.position = cam.WorldToScreenPoint(p.world + Vector2.up * (0.5f + p.t * 0.9f));
             var c = p.color; c.a = 1f - p.t * p.t; p.text.color = c;
         }
+        UpdateCenter();
         foreach (var s in seatHuds) s.Update();
     }
 }
@@ -103,16 +154,40 @@ public static class UI
     {
         var rt = Rect(parent, "Text", pos, size);
         var t = rt.gameObject.AddComponent<Text>();
-        t.font = GameHUD.font;
         t.text = text;
         t.fontSize = fontSize;
         t.color = color;
         t.alignment = anchor;
-        t.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+        SetBold(t, bold);
         t.horizontalOverflow = HorizontalWrapMode.Overflow;
         t.verticalOverflow = VerticalWrapMode.Overflow;
         t.raycastTarget = false;
         return t;
+    }
+
+    /// <summary>Gras : vraie graisse Rubik Bold (gras synthétique seulement sans police dédiée).</summary>
+    public static void SetBold(Text t, bool bold)
+    {
+        bool dedicated = GameHUD.fontBold != GameHUD.font;
+        t.font = bold ? GameHUD.fontBold : GameHUD.font;
+        t.fontStyle = bold && !dedicated ? FontStyle.Bold : FontStyle.Normal;
+    }
+
+    /// <summary>Coins arrondis (rayon en px UI).</summary>
+    public static Image Round(Image img, float radius)
+    {
+        img.sprite = Shapes.Rounded;
+        img.type = Image.Type.Sliced;
+        img.pixelsPerUnitMultiplier = Shapes.RoundedRadius / Mathf.Max(1f, radius);
+        return img;
+    }
+
+    /// <summary>Masque arrondi : les enfants (remplissages radiaux, barres) épousent la forme de l'image.</summary>
+    public static Image RoundMask(Image img, float radius)
+    {
+        Round(img, radius);
+        img.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+        return img;
     }
 }
 
@@ -135,6 +210,9 @@ public class SeatHUD
     readonly Text selHeader, selHint, selName, selProfile, selStats, selConstraint, readyText;
     readonly Image readyBadge;
     readonly GameObject readyPanel;
+    readonly Image[] chips = new Image[6];
+    readonly Text[] chipTexts = new Text[6];
+    float rowShift;
     readonly Text readyBig, readyWait, readyRules, readyFooter;
     readonly Card[] cards = new Card[3];
     readonly KeyRow[] rows = new KeyRow[3];
@@ -154,7 +232,7 @@ public class SeatHUD
     class KeyRow { public GameObject cap; public Image glyph; public Text letter, action, sub; }
     enum SlotState { Ready, Active, Cooldown, Charging, Charged }
 
-    static readonly Color PanelColor = new Color(0.043f, 0.043f, 0.078f, 0.94f);
+    static readonly Color PanelColor = new Color(0.043f, 0.043f, 0.078f, 1f);
     static readonly Color CardBg = new Color(0.086f, 0.086f, 0.12f);
     static readonly Color CardOn = new Color(0.15f, 0.15f, 0.2f);
     static readonly Color KeyEdge = new Color(0.02f, 0.02f, 0.035f);
@@ -200,15 +278,15 @@ public class SeatHUD
 
         // ----- HUD de jeu (repère du joueur : +y vers le centre de l'écran) -----
         game = UI.Rect(root, "Game", Vector2.zero, new Vector2(1040, 160), new Vector2(0.5f, 0f));
-        gameBg = UI.Img(game, "Bg", Shapes.Square, PanelColor, Vector2.zero, new Vector2(1040, 160));
-        UI.Img(game, "Accent", Shapes.Square, tc, new Vector2(0, 77.5f), new Vector2(1040, 5));
+        UI.Round(UI.Img(game, "Accent", Shapes.Square, tc, Vector2.zero, new Vector2(1040, 160)), 14);
+        gameBg = UI.Round(UI.Img(game, "Bg", Shapes.Square, PanelColor, new Vector2(0, -2.5f), new Vector2(1040, 155)), 14);
 
         ourScore = L(game, -500, 62, 290, 22, 17, tc, true);
         clock = UI.Label(game, "", new Vector2(0, 62), new Vector2(420, 22), 17, Color.white, TextAnchor.MiddleCenter, true);
         theirScore = L(game, 210, 62, 290, 22, 17, Color.white, true, TextAnchor.MiddleRight);
 
         // Gauche : classe
-        UI.Img(game, "RoleBg", Shapes.Square, CardBg, new Vector2(-472, -4), new Vector2(56, 56));
+        UI.Round(UI.Img(game, "RoleBg", Shapes.Square, CardBg, new Vector2(-472, -4), new Vector2(56, 56)), 14);
         roleIcon = UI.Img(game, "RoleIcon", Shapes.Icon("move"), tc, new Vector2(-472, -4), new Vector2(36, 36));
         roleText = Fit(L(game, -434, 8, 170, 26, 21, Color.white, true), 14);
         playerText = L(game, -434, -16, 170, 20, 13, tc, true);
@@ -219,15 +297,15 @@ public class SeatHUD
             bool sp = i == 3;
             float x = -199f + 142f * i;
             var sl = new Slot();
-            sl.tagBg = UI.Img(game, "TagBg", Shapes.Square, Gold, new Vector2(x, 44), new Vector2(46, 15));
+            sl.tagBg = UI.Round(UI.Img(game, "TagBg", Shapes.Square, Gold, new Vector2(x, 44), new Vector2(46, 15)), 4);
             sl.tagBg.enabled = sp;
             sl.tag = UI.Label(game, "", new Vector2(x, 44), new Vector2(130, 15), 11, sp ? Ink : TextMute, TextAnchor.MiddleCenter, true);
-            sl.glow = UI.Img(game, "Glow", Shapes.Square, Gold, new Vector2(x, 0), new Vector2(76, 76));
-            sl.ring = UI.Img(game, "Ring", Shapes.Square, Gold, new Vector2(x, 0), new Vector2(72, 72));
+            sl.glow = UI.Round(UI.Img(game, "Glow", Shapes.Square, Gold, new Vector2(x, 0), new Vector2(78, 78)), 20);
+            sl.ring = UI.Round(UI.Img(game, "Ring", Shapes.Square, Gold, new Vector2(x, 0), new Vector2(72, 72)), 18);
             sl.ring.enabled = sp;
-            sl.bg = UI.Img(game, "SlotBg", Shapes.Square, tc, new Vector2(x, 0), new Vector2(64, 64));
-            sl.icon = UI.Img(game, "SlotIcon", Shapes.Square, Ink, new Vector2(x, 0), new Vector2(40, 40));
-            sl.fill = UI.Img(game, "SlotFill", Shapes.Square, new Color(0, 0, 0, 0.7f), new Vector2(x, 0), new Vector2(64, 64));
+            sl.bg = UI.RoundMask(UI.Img(game, "SlotBg", Shapes.Square, tc, new Vector2(x, 0), new Vector2(64, 64)), 14);
+            sl.icon = UI.Img(sl.bg.transform, "SlotIcon", Shapes.Square, Ink, Vector2.zero, new Vector2(40, 40));
+            sl.fill = UI.Img(sl.bg.transform, "SlotFill", Shapes.Square, new Color(0, 0, 0, 0.7f), Vector2.zero, new Vector2(64, 64));
             sl.fill.type = Image.Type.Filled;
             sl.fill.fillMethod = Image.FillMethod.Radial360;
             sl.fill.fillOrigin = (int)Image.Origin360.Top;
@@ -242,8 +320,8 @@ public class SeatHUD
         // Droite : statut et PV
         statusText = Fit(L(game, 308, 40, 204, 20, 14, Gold, true), 10);
         UI.Label(game, "VIE", new Vector2(410, -30), new Vector2(204, 16), 12, TextMute, TextAnchor.MiddleCenter, true);
-        UI.Img(game, "HpBack", Shapes.Square, CdBg, new Vector2(410, 4), new Vector2(204, 34));
-        hpFill = UI.Img(game, "HpFill", Shapes.Square, tc, new Vector2(410, 4), new Vector2(204, 34));
+        var hpBack = UI.RoundMask(UI.Img(game, "HpBack", Shapes.Square, CdBg, new Vector2(410, 4), new Vector2(204, 34)), 10);
+        hpFill = UI.Img(hpBack.transform, "HpFill", Shapes.Square, tc, Vector2.zero, new Vector2(204, 34));
         hpFill.type = Image.Type.Filled;
         hpFill.fillMethod = Image.FillMethod.Horizontal;
         hpText = UI.Label(game, "", new Vector2(410, 4), new Vector2(204, 34), 20, Color.white, TextAnchor.MiddleCenter, true);
@@ -251,20 +329,20 @@ public class SeatHUD
 
         // ----- Sélection -----
         select = UI.Rect(root, "Select", Vector2.zero, new Vector2(1040, 320), new Vector2(0.5f, 0f));
-        UI.Img(select, "Bg", Shapes.Square, PanelColor, Vector2.zero, new Vector2(1040, 320));
-        UI.Img(select, "Accent", Shapes.Square, tc, new Vector2(0, 157.5f), new Vector2(1040, 5));
+        UI.Round(UI.Img(select, "Accent", Shapes.Square, tc, Vector2.zero, new Vector2(1040, 320)), 14);
+        UI.Round(UI.Img(select, "Bg", Shapes.Square, PanelColor, new Vector2(0, -2.5f), new Vector2(1040, 315)), 14);
         selHeader = L(select, -498, 128, 620, 24, 16, tc, true);
         selHint = L(select, 38, 128, 460, 24, 14, TextDim, false, TextAnchor.MiddleRight);
-        readyBadge = UI.Img(select, "Ready", Shapes.Square, Gold, new Vector2(448, 128), new Vector2(100, 24));
+        readyBadge = UI.Round(UI.Img(select, "Ready", Shapes.Square, Gold, new Vector2(448, 128), new Vector2(100, 24)), 12);
         readyText = UI.Label(readyBadge.transform, "", Vector2.zero, new Vector2(100, 24), 13, Ink, TextAnchor.MiddleCenter, true);
 
         // Cartes de classe, empilées à gauche
         for (int i = 0; i < 3; i++)
         {
             var c = new Card { rt = UI.Rect(select, "Card", new Vector2(-373, 67 - 84 * i), new Vector2(250, 76)) };
-            c.frame = UI.Img(c.rt, "Frame", Shapes.Square, Gold, Vector2.zero, new Vector2(254, 80));
-            c.bg = UI.Img(c.rt, "Bg", Shapes.Square, CardBg, Vector2.zero, new Vector2(250, 76));
-            UI.Img(c.rt, "IconBg", Shapes.Square, Ink, new Vector2(-93, 0), new Vector2(42, 42));
+            c.frame = UI.Round(UI.Img(c.rt, "Frame", Shapes.Square, Gold, Vector2.zero, new Vector2(250, 76)), 12);
+            c.bg = UI.Round(UI.Img(c.rt, "Bg", Shapes.Square, CardBg, Vector2.zero, new Vector2(246, 72)), 10);
+            UI.Round(UI.Img(c.rt, "IconBg", Shapes.Square, Ink, new Vector2(-93, 0), new Vector2(42, 42)), 10);
             c.icon = UI.Img(c.rt, "Icon", Shapes.Square, Color.white, new Vector2(-93, 0), new Vector2(28, 28));
             c.name = L(c.rt, -61, 11, 180, 22, 18, Color.white, true);
             c.tag = Fit(L(c.rt, -61, -12, 180, 18, 12, Gold, true), 9);
@@ -275,12 +353,18 @@ public class SeatHUD
         selName = L(select, -230, 88, 320, 34, 27, Color.white, true);
         selProfile = L(select, -230, 86, 360, 22, 15, new Color(0.79f, 0.79f, 0.84f), false);
         selStats = Fit(L(select, -230, 54, 538, 20, 13, new Color(0.89f, 0.89f, 0.92f), false), 10);
+        // Statistiques en pastilles (comme la maquette)
+        for (int i = 0; i < chips.Length; i++)
+        {
+            chips[i] = UI.Round(UI.Img(select, "Chip", Shapes.Square, new Color(0.11f, 0.11f, 0.15f), Vector2.zero, new Vector2(10, 22)), 11);
+            chipTexts[i] = UI.Label(chips[i].transform, "", Vector2.zero, new Vector2(10, 22), 13, new Color(0.89f, 0.89f, 0.92f), TextAnchor.MiddleCenter);
+        }
         for (int i = 0; i < 3; i++)
         {
             float y = 16 - 42 * i;
             var r = new KeyRow();
-            var cap = UI.Img(select, "Key", Shapes.Square, KeyEdge, new Vector2(-212, y), new Vector2(36, 36));
-            UI.Img(cap.transform, "Face", Shapes.Square, CardOn, new Vector2(0, 1.5f), new Vector2(36, 33));
+            var cap = UI.Round(UI.Img(select, "Key", Shapes.Square, KeyEdge, new Vector2(-212, y), new Vector2(36, 36)), 9);
+            UI.Round(UI.Img(cap.transform, "Face", Shapes.Square, CardOn, new Vector2(0, 1.5f), new Vector2(36, 33)), 9);
             r.glyph = UI.Img(cap.transform, "Glyph", Shapes.Square, Color.white, new Vector2(0, 2), new Vector2(18, 18));
             r.letter = UI.Label(cap.transform, "", new Vector2(11, -11), new Vector2(14, 12), 10, TextDim, TextAnchor.MiddleCenter, true);
             r.cap = cap.gameObject;
@@ -291,18 +375,18 @@ public class SeatHUD
         selConstraint = Fit(L(select, -230, -114, 538, 20, 13, Warn, false), 10);
 
         // Carte de capacité (G + D), à droite
-        spFrame = UI.Img(select, "SpFrame", Shapes.Square, new Color(1f, 0.82f, 0.35f, 0.55f), new Vector2(412, 106), new Vector2(174, 100), new Vector2(0.5f, 1f));
-        spBg = UI.Img(select, "SpBg", Shapes.Square, SpecialBg, new Vector2(412, 105), new Vector2(172, 98), new Vector2(0.5f, 1f));
+        spFrame = UI.Round(UI.Img(select, "SpFrame", Shapes.Square, new Color(1f, 0.82f, 0.35f, 0.55f), new Vector2(412, 106), new Vector2(174, 100), new Vector2(0.5f, 1f)), 11);
+        spBg = UI.Round(UI.Img(select, "SpBg", Shapes.Square, SpecialBg, new Vector2(412, 105), new Vector2(172, 98), new Vector2(0.5f, 1f)), 10);
         spHeader = L(select, 338, 88, 100, 16, 11, Gold, true);
         var keys = UI.Rect(select, "SpKeys", new Vector2(464, 88), new Vector2(48, 17));
         spKeys = keys.gameObject;
         for (int k = 0; k < 2; k++)
         {
-            var key = UI.Img(keys, "Key", Shapes.Square, Gold, new Vector2(k == 0 ? -15.5f : 15.5f, 0), new Vector2(17, 17));
+            var key = UI.Round(UI.Img(keys, "Key", Shapes.Square, Gold, new Vector2(k == 0 ? -15.5f : 15.5f, 0), new Vector2(17, 17)), 4);
             UI.Label(key.transform, k == 0 ? "G" : "D", Vector2.zero, new Vector2(17, 17), 11, Ink, TextAnchor.MiddleCenter, true);
         }
         UI.Label(keys, "+", Vector2.zero, new Vector2(14, 17), 11, Gold, TextAnchor.MiddleCenter, true);
-        UI.Img(select, "SpIconBg", Shapes.Square, Gold, new Vector2(349, 62), new Vector2(24, 24));
+        UI.Round(UI.Img(select, "SpIconBg", Shapes.Square, Gold, new Vector2(349, 62), new Vector2(24, 24)), 6);
         spIcon = UI.Img(select, "SpIcon", Shapes.Square, Ink, new Vector2(349, 62), new Vector2(16, 16));
         spName = UI.Label(select, "", new Vector2(427, 62), new Vector2(118, 34), 14, Gold, TextAnchor.MiddleLeft, true);
         spName.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -315,9 +399,9 @@ public class SeatHUD
         spDesc.rectTransform.pivot = new Vector2(0.5f, 1f);
 
         // Écran « PRÊT » : remplace tout le panneau une fois le choix validé, avec les règles en attendant les autres
-        var rp = UI.Img(select, "ReadyPanel", Shapes.Square, new Color(0.043f, 0.043f, 0.078f, 1f), Vector2.zero, new Vector2(1040, 320));
+        var rp = UI.Round(UI.Img(select, "ReadyPanel", Shapes.Square, tc, Vector2.zero, new Vector2(1040, 320)), 14);
         readyPanel = rp.gameObject;
-        UI.Img(rp.transform, "Accent", Shapes.Square, tc, new Vector2(0, 157.5f), new Vector2(1040, 5));
+        UI.Round(UI.Img(rp.transform, "Bg", Shapes.Square, new Color(0.043f, 0.043f, 0.078f, 1f), new Vector2(0, -2.5f), new Vector2(1040, 315)), 14);
         readyBig = UI.Label(rp.transform, "PRÊT !", new Vector2(0, 100), new Vector2(1000, 100), 88, tc, TextAnchor.MiddleCenter, true);
         readyWait = UI.Label(rp.transform, "", new Vector2(0, 38), new Vector2(1000, 26), 20, Color.white, TextAnchor.MiddleCenter, true);
         UI.Label(rp.transform, "COMMENT GAGNER", new Vector2(0, 2), new Vector2(1000, 20), 15, Gold, TextAnchor.MiddleCenter, true);
@@ -509,6 +593,32 @@ public class SeatHUD
         if (detail.Length > 0) detail = char.ToUpper(detail[0]) + detail.Substring(1);
     }
 
+    /// <summary>Pastilles de stats, de gauche à droite, sur une ou deux lignes. Renvoie le nombre de lignes.</summary>
+    int SetChips(string stats)
+    {
+        var parts = string.IsNullOrEmpty(stats) ? new string[0] : stats.Split('·');
+        float x = -230f, y = 54f, right = 308f;
+        int lines = parts.Length > 0 ? 1 : 0, n = 0;
+        foreach (var raw in parts)
+        {
+            string t = raw.Trim();
+            if (t.Length == 0 || n >= chips.Length) continue;
+            t = char.ToUpper(t[0]) + t.Substring(1);
+            var txt = chipTexts[n];
+            txt.text = t;
+            float w = txt.preferredWidth + 20f;
+            if (x + w > right && x > -230f) { x = -230f; y -= 26f; lines++; }
+            chips[n].gameObject.SetActive(true);
+            chips[n].rectTransform.anchoredPosition = new Vector2(x + w / 2f, y);
+            chips[n].rectTransform.sizeDelta = new Vector2(w, 22);
+            txt.rectTransform.sizeDelta = new Vector2(w, 22);
+            x += w + 6f;
+            n++;
+        }
+        for (int i = n; i < chips.Length; i++) chips[i].gameObject.SetActive(false);
+        return lines;
+    }
+
     void SetRow(int i, bool cap, string action, string detail, Color detailColor)
     {
         var r = rows[i];
@@ -516,13 +626,15 @@ public class SeatHUD
         r.glyph.sprite = i == 0 ? Shapes.Icon("left") : i == 2 ? Shapes.Icon("right") : Shapes.Circle;
         r.glyph.rectTransform.sizeDelta = i == 1 ? new Vector2(12, 12) : new Vector2(18, 18);
         r.letter.text = slot.Key(i);
-        float y = 16 - 42 * i;
+        float y = 16 - 42 * i + rowShift;
+        ((RectTransform)r.cap.transform).anchoredPosition = new Vector2(-212, y);
+        r.sub.rectTransform.anchoredPosition = new Vector2(-184 + 245, y - 10);
         float left = cap ? -184f : -230f;
         float w = cap ? 490f : 536f;
         r.action.rectTransform.anchoredPosition = new Vector2(left + w / 2f, string.IsNullOrEmpty(detail) ? y : y + 9);
         r.action.rectTransform.sizeDelta = new Vector2(w, cap ? 20 : 38);
         r.action.horizontalOverflow = cap ? HorizontalWrapMode.Overflow : HorizontalWrapMode.Wrap;
-        r.action.fontStyle = cap ? FontStyle.Bold : FontStyle.Normal;
+        UI.SetBold(r.action, cap);
         r.action.fontSize = cap ? 15 : 14;
         r.action.text = cap ? $"<size=11><color=#8A8A9A>{Side[i]}</color></size>   {action}" : action;
         r.sub.text = detail;
@@ -543,7 +655,9 @@ public class SeatHUD
         }
         var sel = mover ? Classes.Mover((MoverClass)choice) : Classes.Fighter((FighterClass)choice);
         SetName(sel.name, sel.accent, sel.profile);
-        selStats.text = sel.stats;
+        selStats.text = "";
+        rowShift = SetChips(sel.stats) > 1 ? -20f : 0f;
+        selConstraint.rectTransform.anchoredPosition = new Vector2(-230 + 269, -114 + rowShift);
         for (int i = 0; i < 3; i++)
         {
             SplitControl(sel.controls[i], out string action, out string detail, out bool charged);
@@ -581,6 +695,8 @@ public class SeatHUD
             SetCard(i, true, icons[i], GameManager.MapNames[i], $"{votes[i]} vote{(votes[i] > 1 ? "s" : "")}", accents[i], i == choice, done);
         SetCard(2, false, "", "", "", Color.white, false, false);
         SetName(GameManager.MapNames[choice], accents[choice], "");
+        SetChips("");
+        rowShift = 0f;
         selStats.text = $"Kill : +{gm.settings.killPoints:0} pt  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
         for (int i = 0; i < 3; i++) SetRow(i, false, MapInfo[choice][i], "", TextDim);
         SetSpecial("RÈGLE", false, icons[choice], "VOTE", "La carte la plus votée est jouée (égalité : tirage au sort).");

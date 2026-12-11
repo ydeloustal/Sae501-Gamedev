@@ -6,6 +6,9 @@ using UnityEngine;
 public static class Shapes
 {
     public static Sprite Square, Circle, Ring, ThinRing, DashRing, Triangle, Arc, Glow;
+    /// <summary>Rectangle aux coins arrondis, découpé en 9 (Image.Type.Sliced) : rayon de 24 px UI avec pixelsPerUnitMultiplier = 1.</summary>
+    public static Sprite Rounded;
+    public const float RoundedRadius = 24f;
     public static Material Lit, Unlit;
     static readonly Dictionary<string, Sprite> icons = new();
 
@@ -31,6 +34,7 @@ public static class Shapes
         Triangle = Make("triangle", 64, p => Fill(Tri(p, new Vector2(0, 0.95f), new Vector2(-0.82f, -0.7f), new Vector2(0.82f, -0.7f)), 64));
         Arc = Make("arc", 64, p => p.y < -0.05f ? 0f : Fill(Mathf.Abs(p.magnitude - 0.85f) - 0.13f, 64));
         Glow = Make("glow", 64, p => { float r = Mathf.Clamp01(1f - p.magnitude); return r * r; });
+        Rounded = MakeRounded();
 
         BuildIcons();
     }
@@ -72,6 +76,28 @@ public static class Shapes
         tex.Apply(false, true);
         var s = UnityEngine.Sprite.Create(tex, new Rect(0, 0, px, px), new Vector2(0.5f, 0.5f), px, 0, SpriteMeshType.FullRect);
         s.name = name;
+        return s;
+    }
+
+    static Sprite MakeRounded()
+    {
+        const int px = 64;
+        const float r = 24f;
+        var tex = new Texture2D(px, px, TextureFormat.RGBA32, false) { name = "rounded", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var cols = new Color32[px * px];
+        for (int y = 0; y < px; y++)
+        for (int x = 0; x < px; x++)
+        {
+            // distance au rectangle arrondi (en pixels)
+            float qx = Mathf.Max(Mathf.Abs(x + 0.5f - px / 2f) - (px / 2f - r), 0f);
+            float qy = Mathf.Max(Mathf.Abs(y + 0.5f - px / 2f) - (px / 2f - r), 0f);
+            float d = Mathf.Sqrt(qx * qx + qy * qy) - r;
+            cols[y * px + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(0.5f - d) * 255f));
+        }
+        tex.SetPixels32(cols);
+        tex.Apply(false, true);
+        var s = UnityEngine.Sprite.Create(tex, new Rect(0, 0, px, px), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, new Vector4(r, r, r, r));
+        s.name = "rounded";
         return s;
     }
 
