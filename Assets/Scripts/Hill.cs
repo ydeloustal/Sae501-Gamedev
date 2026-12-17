@@ -19,10 +19,16 @@ public class Hill : MonoBehaviour
     /// <summary>Un seul point est actif à la fois (ils alternent tous les hillSwitchEvery points).</summary>
     public bool active = true;
 
-    SpriteRenderer zone, floorFill, wave, body, flame, flameCore;
+    SpriteRenderer zone, floorFill, wave, body, wick, flame, flameCore;
+    // Textures V2 : cercle de la zone (neutre / équipe), grande bougie, autel éteint avant l'ouverture
+    SpriteRenderer circleArt, candleArt, altarArt;
+    // Lueurs additives : grand halo de la zone (couleur de l'équipe qui la tient) + cœur de la grande flamme
+    SpriteRenderer haloWide, haloCore;
+    bool textured;
+    string folder, circleTex;
     float openedAt = -99f;
     SpriteRenderer[] dots;
-    Light2D lamp;
+    Light2D lamp, redGlow;
     float noise;
 
     static CombatSettings S => GameManager.I.settings;
@@ -44,21 +50,32 @@ public class Hill : MonoBehaviour
             dots[i] = Shapes.Sprite(transform, "Dot", Shapes.Circle, new Color(1, 1, 1, 0.15f), -4, false, p, 0.16f);
         }
         body = Shapes.Sprite(transform, "BigCandle", Shapes.Circle, new Color(0.95f, 0.9f, 0.8f), 8, true, default, 1.2f);
-        Shapes.Sprite(transform, "Wick", Shapes.Circle, new Color(0.2f, 0.15f, 0.1f), 9, true, default, 0.18f);
+        wick = Shapes.Sprite(transform, "Wick", Shapes.Circle, new Color(0.2f, 0.15f, 0.1f), 9, true, default, 0.18f);
+        folder = MapArt.Folder(GameManager.I.mapKind);
+        textured = MapArt.Get(folder + "zone_cercle_neutre") != null;
+        if (textured)
+        {
+            float k = S.hillRadius / 38f;   // le cercle d'art (rayon ~38 px) épouse le rayon de capture
+            circleTex = folder + "zone_cercle_neutre";
+            circleArt = MapArt.Place(transform, "ZoneArt", circleTex, -7, default, 128f * k);
+            candleArt = MapArt.Place(transform, "BigCandleArt", folder + "zone_grande_bougie", 7, default, 64f * k);
+            altarArt = MapArt.Place(transform, "Altar", folder + (GameManager.I.mapKind == MapKind.Maze ? "decor_autel_eteint" : "zone_autel_eteint"), -7, default, 64f * k * 0.85f);
+            body.enabled = wick.enabled = false;
+        }
         flame = Shapes.Sprite(transform, "Flame", Shapes.Circle, NeutralFlame, 13, false, default, 0.5f);
         flameCore = Shapes.Sprite(transform, "FlameCore", Shapes.Circle, Color.white, 14, false, default, 0.22f);
 
         var col = gameObject.AddComponent<CircleCollider2D>();
         col.radius = 0.55f;
 
-        lamp = gameObject.AddComponent<Light2D>();
-        lamp.lightType = Light2D.LightType.Point;
-        lamp.pointLightInnerRadius = 0.4f;
-        lamp.pointLightOuterRadius = 3.2f;
-        lamp.intensity = 0.8f;
-        lamp.falloffIntensity = 0.6f;
-        lamp.shadowsEnabled = S.shadows;
-        lamp.shadowIntensity = 0.85f;
+        haloWide = Shapes.GlowSprite(transform, "Halo", Color.clear, -6, default, S.hillRadius * 3.2f);
+        haloCore = Shapes.GlowSprite(transform, "HaloCore", Color.clear, 15, default, 1.6f);
+
+        // Lumières de la zone (concept) : grande flamme #ff9a3a (2,9, rayon 160 px, hauteur 19 px) + lueur rouge (#ff3a2e, 0,5, 64 px, 12 px)
+        lamp = ConceptLighting.Setup(gameObject.AddComponent<Light2D>(), ConceptLighting.Hex("#ff9a3a"), 2.9f, 160f, 19f, S.shadows);
+        var rgo = new GameObject("RedGlow");
+        rgo.transform.SetParent(transform, false);
+        redGlow = ConceptLighting.Setup(rgo.AddComponent<Light2D>(), ConceptLighting.Hex("#ff3a2e"), 0.5f, 64f, 12f);
     }
 
     public void SetShadows(bool on) => lamp.shadowsEnabled = on;
@@ -130,14 +147,26 @@ public class Hill : MonoBehaviour
             // Zone fermée : bougie éteinte, aucun cercle (rien à capturer)
             flame.transform.localScale = Vector3.zero;
             flameCore.transform.localScale = Vector3.zero;
-            lamp.color = new Color(1f, 0.5f, 0.2f);
-            lamp.pointLightOuterRadius = 1.2f;
+            // zone fermée : autel éteint, à peine une braise
+            lamp.color = ConceptLighting.Hex("#ff9a3a");
+            lamp.pointLightOuterRadius = 30f * ConceptLighting.ArtPx;
             lamp.intensity = 0.2f;
+            redGlow.enabled = false;
+            haloWide.color = haloCore.color = Color.clear;
             for (int i = 0; i < DotCount; i++) dots[i].color = Color.clear;
             zone.color = Color.clear;
             floorFill.color = Color.clear;
             body.color = new Color(0.45f, 0.43f, 0.4f);
+            if (textured) { altarArt.gameObject.SetActive(true); circleArt.gameObject.SetActive(false); candleArt.gameObject.SetActive(false); }
             return;
+        }
+        if (textured)
+        {
+            altarArt.gameObject.SetActive(false);
+            circleArt.gameObject.SetActive(true);
+            candleArt.gameObject.SetActive(true);
+            string want = folder + (owner == null ? "zone_cercle_neutre" : owner.index == 0 ? "zone_cercle_equipe_bleue" : "zone_cercle_equipe_rouge");
+            if (want != circleTex) { circleTex = want; MapArt.SetSprite(circleArt, MapArt.Get(want)); }   // runes et flammes émissives à jour
         }
         float a = Mathf.Abs(progress);
         Color fc = FlameColor(gm);
@@ -145,9 +174,23 @@ public class Hill : MonoBehaviour
         flame.transform.localScale = Vector3.one * size;
         flame.color = fc;
         flameCore.transform.localScale = Vector3.one * size * 0.45f;
-        lamp.color = fc;
-        lamp.pointLightOuterRadius = (3.2f + 2.8f * a) * (1f + (n - 0.5f) * 0.08f);
-        lamp.intensity = 0.8f + 0.4f * a;
+        // ouverte : la lumière du concept, teintée par l'équipe qui tient la zone, grandit avec la capture et crépite
+        float fn = LightFlicker.FlameNoise(Time.time, 3.7f);
+        lamp.color = Color.Lerp(ConceptLighting.Hex("#ff9a3a"), fc.linear, 0.35f);
+        lamp.pointLightOuterRadius = 160f * ConceptLighting.ArtPx * (0.8f + 0.2f * a) * (1f + (n - 0.5f) * 0.06f);
+        lamp.intensity = 2.9f * (0.8f + 0.2f * a) * (0.9f + 0.2f * fn);
+        redGlow.enabled = true;
+        redGlow.intensity = 0.5f * (0.85f + 0.3f * fn);
+
+        // Lueur : la zone rayonne à la couleur de l'équipe qui la tient (orangé si personne), la flamme crépite
+        float g = S.glowStrength;
+        Color hc = owner != null ? Color.Lerp(owner.color, fc, 0.25f) : capturer != null ? Color.Lerp(capturer.color, fc, 0.5f) : new Color(1f, 0.55f, 0.2f);
+        float open = since < 1.5f ? 1f + (1.5f - since) : 1f;   // éclat à l'ouverture
+        hc.a = (0.1f + 0.15f * a) * g * (0.85f + 0.3f * fn) * open;   // voile léger : la lumière et l'émission du disque font l'essentiel
+        haloWide.color = hc;
+        haloWide.transform.localScale = Vector3.one * S.hillRadius * (3f + 0.25f * fn);
+        haloCore.color = new Color(1f, 0.85f, 0.55f, 0.8f * g * (0.8f + 0.4f * fn));
+        haloCore.transform.localScale = Vector3.one * (1.2f + 0.8f * a) * (0.9f + 0.2f * fn);
 
         int lit = Mathf.RoundToInt(a * DotCount);
         for (int i = 0; i < DotCount; i++)
@@ -157,12 +200,12 @@ public class Hill : MonoBehaviour
         if (contested) zc = Color.Lerp(new Color(1f, 0.5f, 0.1f, 0.4f), new Color(1f, 0.5f, 0.1f, 0.9f), Mathf.PingPong(Time.time * 4f, 1f));
         else if (capturer != null) zc = new Color(capturer.color.r, capturer.color.g, capturer.color.b, 0.75f);
         else if (owner != null) zc = new Color(owner.color.r, owner.color.g, owner.color.b, 0.45f);
-        else zc = new Color(1, 1, 1, 0.35f);
+        else zc = new Color(1, 1, 1, textured ? 0.12f : 0.35f);   // zone libre : le liseré d'or de la texture suffit
         zone.color = zc;
         // Sol de la zone : bien visible, teinté par l'équipe qui la tient, pulse quand elle s'ouvre
         float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 3f);
         Color floor = owner != null ? owner.color : capturer != null ? capturer.color : NeutralFlame;
-        floorFill.color = new Color(floor.r, floor.g, floor.b, (owner != null ? 0.22f : 0.12f) + 0.06f * pulse + (since < 3f ? 0.15f : 0f));
+        floorFill.color = new Color(floor.r, floor.g, floor.b, ((owner != null ? 0.22f : 0.12f) + 0.06f * pulse + (since < 3f ? 0.15f : 0f)) * (textured ? 0.3f : 1f));   // texture : voile léger, le cercle d'art reste lisible
         body.color = owner != null ? Color.Lerp(new Color(0.95f, 0.9f, 0.8f), owner.color, 0.25f) : new Color(0.95f, 0.9f, 0.8f);
     }
 }

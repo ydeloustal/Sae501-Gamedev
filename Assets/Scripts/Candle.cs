@@ -43,6 +43,9 @@ public class Candle : MonoBehaviour
 
     Transform visual;
     SpriteRenderer body, flame, flameCore, stunRing, shieldBubble, chargeRing, markIcon, hpBack, hpFill;
+    // Lueurs additives (dans le visuel : cachées à la mort) : halo au sol teinté par l'équipe + cœur de flamme
+    SpriteRenderer haloWide, haloCore;
+    Color haloColor;
     Color bodyColor;
 
     static CombatSettings S => GameManager.I.settings;
@@ -102,6 +105,9 @@ public class Candle : MonoBehaviour
         flame = Shapes.Sprite(visual, "Flame", Shapes.Circle, new Color(1f, 0.6f, 0.15f), 13, false, default, 0.32f);
         flameCore = Shapes.Sprite(visual, "FlameCore", Shapes.Circle, new Color(1f, 0.95f, 0.7f), 14, false, default, 0.16f);
         ClassLook.Build(visual, t.moverClass, t.fighterClass, t.color, S.radius);
+        haloColor = Color.Lerp(new Color(1f, 0.7f, 0.4f), t.color, 0.55f);
+        haloWide = Shapes.GlowSprite(visual, "Halo", haloColor, 3, default, S.radius * 7f);
+        haloCore = Shapes.GlowSprite(visual, "HaloCore", new Color(1f, 0.8f, 0.5f, 0.7f), 15, default, 0.8f);
 
         stunRing = Shapes.Sprite(transform, "Stun", Shapes.DashRing, new Color(1f, 0.9f, 0.2f), 16, false, default, 1.1f);
         stunRing.enabled = false;
@@ -116,14 +122,16 @@ public class Candle : MonoBehaviour
         hpFill = Shapes.Sprite(transform, "HpFill", Shapes.Square, t.color, 19, false, new Vector2(0, HpBarY), 1f);
         markIcon.enabled = false;
 
+        // Lumière du personnage (concept) : flamme froide #62bcff côté bleu, chaude #ffb060 côté rouge ; puissance 1,7, rayon 80 px, hauteur 20 px
         lamp = gameObject.AddComponent<Light2D>();
-        lamp.lightType = Light2D.LightType.Point;
-        lamp.color = Color.Lerp(new Color(1f, 0.82f, 0.55f), t.color, 0.25f);
-        lamp.pointLightInnerRadius = 0.3f;
-        lamp.pointLightOuterRadius = S.lightBaseRadius;
-        lamp.falloffIntensity = 0.6f;
-        lamp.shadowsEnabled = S.shadows;
-        lamp.shadowIntensity = 0.85f;
+        ConceptLighting.Setup(lamp, ConceptLighting.Hex(t.index == 0 ? "#62bcff" : "#ffb060"), S.candleLightIntensity, S.lightBaseRadius / ConceptLighting.ArtPx, 20f, S.shadows);
+        // Forêt : halo crème autour du personnage (concept : #fff3dc, 0,9, rayon 46 px, hauteur 22 px)
+        if (GameManager.I.mapKind == MapKind.Forest)
+        {
+            var aura = new GameObject("Aura").AddComponent<Light2D>();
+            aura.transform.SetParent(visual, false);
+            ConceptLighting.Setup(aura, ConceptLighting.Hex("#fff3dc"), 0.9f, 46f, 22f);
+        }
 
         movement = gameObject.AddComponent<CandleMovement>();
         movement.Init(this);
@@ -149,7 +157,7 @@ public class Candle : MonoBehaviour
             if (dead)
             {
                 respawnTimer -= dt;
-                if (respawnTimer <= 0f) Respawn();
+                if (respawnTimer <= 0f) Respawn(GameManager.I.RespawnPoint(team));
             }
             else
             {
@@ -545,16 +553,16 @@ public class Candle : MonoBehaviour
         stunTimer = knockTimer = leapTimer = rammedTimer = markTimer = flashTimer = 0f;
         markedBy = null;
         combat.ResetForRound();
-        Respawn();
+        Respawn(team.spawn);
     }
 
-    void Respawn()
+    void Respawn(Vector2 at)
     {
         dead = false;
         hp = MaxHp;
         facing = team.spawnFacing;
         knockTimer = 0f;
-        TeleportTo(team.spawn);
+        TeleportTo(at);
         col.enabled = true;
         visual.gameObject.SetActive(true);
         lamp.enabled = true;
@@ -598,10 +606,17 @@ public class Candle : MonoBehaviour
         markIcon.enabled = markTimer > 0f && !dead;
         if (markIcon.enabled) markIcon.transform.localRotation = Quaternion.Euler(0, 0, Time.time * 90f);
 
-        float flick = 1f + (Mathf.PerlinNoise(Time.time * 3f, noiseSeed + 7f) - 0.5f) * 2f * S.lightFlicker;
+        float fn = LightFlicker.FlameNoise(Time.time, noiseSeed + 7f);
+        float flick = 1f + (fn - 0.5f) * 2f * S.lightFlicker;
         float hk = Mathf.Lerp(S.lightMinFrac, 1f, HpFrac);
         lamp.pointLightOuterRadius = S.lightBaseRadius * hk * flick;
-        lamp.intensity = S.candleLightIntensity * hk;
+        lamp.intensity = S.candleLightIntensity * hk * (1f + (fn - 0.5f) * 0.25f);
+        // la lueur faiblit avec la vie (la cire fond) et crépite avec la flamme
+        float g = S.glowStrength;
+        var hc = haloColor; hc.a = 0.42f * g * hk * (0.85f + 0.3f * fn);
+        haloWide.color = hc;
+        haloCore.color = new Color(1f, 0.8f, 0.5f, 0.75f * g * Mathf.Lerp(0.5f, 1f, HpFrac) * (0.8f + 0.4f * fn));
+        haloCore.transform.localScale = Vector3.one * (0.7f + 0.25f * fn);
         var fc = flame.color; fc.a = Mathf.Lerp(0.45f, 1f, HpFrac); flame.color = fc;
     }
 }

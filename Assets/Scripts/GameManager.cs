@@ -158,6 +158,7 @@ public class GameManager : MonoBehaviour
         maze.Generate(settings, rng, mapKind);
         maze.Build(settings, rng);
         SetupCamera();
+        SetupGlobalLight();
 
         var blue = teams[0];
         var red = teams[1];
@@ -189,6 +190,7 @@ public class GameManager : MonoBehaviour
         var reserved = new List<Vector2> { blue.spawn, red.spawn };
         if (mapKind == MapKind.Maze) BuildMazeFeatures(rng, reserved);
         PlaceDecorCandles(rng, reserved);
+        BuildAtmosphere(rng);
         rainTimer = Random.Range(settings.rainMinInterval * 0.4f, settings.rainMinInterval);
 
         skyTimer = Random.Range(settings.skyWaxMinInterval, settings.skyWaxMaxInterval);
@@ -228,15 +230,23 @@ public class GameManager : MonoBehaviour
     void SetupGlobalLight()
     {
         Light2D global = null;
-        foreach (var l in FindObjectsByType<Light2D>(FindObjectsSortMode.None))
+        foreach (var l in FindObjectsByType<Light2D>())
             if (l.lightType == Light2D.LightType.Global) { global = l; break; }
         if (global == null)
         {
             global = new GameObject("Global Light 2D").AddComponent<Light2D>();
             global.lightType = Light2D.LightType.Global;
         }
-        global.intensity = settings.ambientLight;
-        global.color = settings.ambientColor;
+        // En jeu : lumière ambiante, occlusion et rendu des concepts V2 ; menus : ambiance d'origine
+        if (maze != null) ConceptLighting.Apply(global, maze);
+        else
+        {
+            global.intensity = settings.ambientLight;
+            global.color = settings.ambientColor;
+            ConceptLighting.Apply(global, null);
+            global.intensity = settings.ambientLight;
+            global.color = settings.ambientColor;
+        }
     }
 
     void BuildMazeFeatures(System.Random rng, List<Vector2> reserved)
@@ -264,11 +274,30 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    /// <summary>Bords de carte assombris et particules qui flottent, pour l'ambiance des concepts V2.</summary>
+    void BuildAtmosphere(System.Random rng)
+    {
+        var root = new GameObject("Atmosphere").transform;
+        if (settings.vignetteStrength > 0f)
+        {
+            var v = Shapes.Sprite(root, "Vignette", Shapes.Vignette, new Color(0f, 0f, 0f, settings.vignetteStrength), 9, false);   // sous les bougies joueurs : elles restent lisibles au bord
+            // vignette du concept, calée sur son cadre (la carte + 24 px d'art à gauche/droite, 4 px en haut/bas) ;
+            // le sprite fait deux fois ce cadre et devient noir avant ses bords : aucune marche à l'écran
+            Vector2 frame = maze.WorldSize + new Vector2(48f, 8f) * ConceptLighting.ArtPx;
+            v.transform.localScale = new Vector3(frame.x * 2f, frame.y * 2f, 1f);
+        }
+        if (settings.ambientMotes > 0)
+            root.gameObject.AddComponent<AmbientMotes>().Init(mapKind, maze.WorldSize, settings.ambientMotes, rng);
+    }
+
     void PlaceDecorCandles(System.Random rng, List<Vector2> reserved)
     {
+        // Labyrinthe : torches murales tamisées dans les coins ; forêt : bougies au pied des arbres
+        bool torches = mapKind == MapKind.Maze;
+        int wanted = torches ? settings.mazeTorchesPerSide : settings.decorCandlesPerSide;
         var spots = new List<Vector2>();
         int placed = 0;
-        for (int attempt = 0; attempt < 400 && placed < settings.decorCandlesPerSide; attempt++)
+        for (int attempt = 0; attempt < 400 && placed < wanted; attempt++)
         {
             Vector2 p;
             if (mapKind == MapKind.Maze)
@@ -288,7 +317,7 @@ public class GameManager : MonoBehaviour
             bool ok = true;
             foreach (var r in reserved) if ((p - r).magnitude < 1.2f) ok = false;
             foreach (var h in maze.hillCenters) if ((p - h).magnitude < settings.hillRadius + 0.5f) ok = false;
-            foreach (var q in spots) if ((p - q).magnitude < 4f) ok = false;
+            foreach (var q in spots) if ((p - q).magnitude < (torches ? 3.5f : 4f)) ok = false;
             if (!ok) continue;
             spots.Add(p);
             placed++;
@@ -296,9 +325,9 @@ public class GameManager : MonoBehaviour
         foreach (var p in spots)
             foreach (var q in new[] { p, new Vector2(-p.x, p.y) })
             {
-                var d = new GameObject("DecorCandle").AddComponent<DecorCandle>();
+                var d = new GameObject(torches ? "Torch" : "DecorCandle").AddComponent<DecorCandle>();
                 d.transform.position = q;
-                d.Init();
+                d.Init(1f, torches);
             }
     }
 
@@ -470,13 +499,39 @@ public class GameManager : MonoBehaviour
             if (t.score >= settings.scoreToWin) { EndRound(t); return; }
     }
 
-    /// <summary>Une bougie s'est éteinte : l'autre équipe marque.</summary>
+    /// <summary>Une bougie s'est éteinte : l'autre équipe marque un point, la bougie se rallume dans son camp.</summary>
     public void OnCandleKilled(Candle victim)
     {
         if (!Playing) return;
         var t = OtherTeam(victim.team);
         t.kills++;
-        EndRound(t);   // éteindre la bougie ennemie gagne la manche
+        t.score = Mathf.Min(settings.scoreToWin, t.score + settings.killPoints);
+        hud.Announce($"{t.name} ÉTEINT {victim.team.name} : +{settings.killPoints:0} POINT", t.color);
+        // La victoire à scoreToWin est vérifiée dans UpdateMatch
+    }
+
+    /// <summary>
+    /// Point de réapparition : une cellule du fond de son camp (2 premières colonnes), la plus éloignée de l'ennemi,
+    /// hors des cellules à scie, pour éviter de se rallumer sous le nez de l'adversaire.
+    /// </summary>
+    public Vector2 RespawnPoint(Team t)
+    {
+        if (maze == null) return t.spawn;
+        Vector2 enemy = OtherTeam(t).candle.Pos;
+        Vector2 best = t.spawn;
+        float bestDist = -1f;
+        for (int i = 0; i < 2; i++)
+        for (int cy = 0; cy < maze.rows; cy++)
+        {
+            int cx = t.index == 0 ? i : maze.cols - 1 - i;
+            Vector2 p = maze.CellCenter(cx, cy);
+            bool saw = false;
+            foreach (var (a, b) in maze.sawRails) if (((a + b) * 0.5f - p).magnitude < 1.5f) saw = true;
+            if (saw || InRain(p) || WallAt(p, settings.radius)) continue;
+            float d = (p - enemy).magnitude;
+            if (d > bestDist) { bestDist = d; best = p; }
+        }
+        return best;
     }
 
     void EndRound(Team w)

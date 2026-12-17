@@ -12,6 +12,9 @@ public class BreakableWall : MonoBehaviour
     Vector3 basePos;
 
     public static readonly Color CrackedColor = new Color(0.78f, 0.62f, 0.46f);
+    bool textured;
+
+    static string Tex(float f) => "Labyrinthe/mur_cire_destructible_" + (f >= 0.99f ? "1_intact" : f > 0.34f ? "2_abime" : "3_presque_detruit");
 
     public void Init(Maze m, Vector2Int tileA, Vector2Int tileB, int hits, bool shadows)
     {
@@ -25,8 +28,19 @@ public class BreakableWall : MonoBehaviour
         bool horizontal = a.y == b.y;
         Vector2 size = horizontal ? new Vector2(2 * m.ts, m.ts) : new Vector2(m.ts, 2 * m.ts);
 
-        body = Shapes.Sprite(transform, "Body", Shapes.Square, CrackedColor, 0, true);
-        body.transform.localScale = new Vector3(size.x, size.y, 1);
+        // Texture de cire (32 × 32 px d'art) aplatie sur le segment de 2 × 1 tuiles, couchée le long du mur
+        body = Shapes.Sprite(transform, "Body", Shapes.Square, Color.white, 0, true);
+        textured = MapArt.Get(Tex(1f)) != null;
+        if (textured)
+        {
+            body.sprite = MapArt.Get(Tex(1f));
+            MapArt.Banded(body);
+            MapArt.AddGlow(body, 0.55f);   // fissures de cire incandescentes (concept : glow 0,55)
+            float full = 32f * MapArt.Px;
+            body.transform.localScale = new Vector3(2f * m.ts / full, m.ts / full, 1);
+            if (!horizontal) body.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+        }
+        else { body.color = CrackedColor; body.transform.localScale = new Vector3(size.x, size.y, 1); }
         // fissures : petits traits sombres en diagonale
         cracks = new SpriteRenderer[3];
         for (int i = 0; i < cracks.Length; i++)
@@ -37,6 +51,7 @@ public class BreakableWall : MonoBehaviour
             c.transform.localScale = new Vector3(0.07f, m.ts * 0.55f, 1);
             c.transform.localRotation = Quaternion.Euler(0, 0, (i % 2 == 0 ? 35f : -30f) + (horizontal ? 0f : 90f));
             cracks[i] = c;
+            c.enabled = !textured;
         }
 
         var col = gameObject.AddComponent<BoxCollider2D>();
@@ -66,6 +81,7 @@ public class BreakableWall : MonoBehaviour
     void Refresh()
     {
         float f = hp / (float)maxHp;   // 1 = intact
+        if (textured) { var sp = MapArt.Get(Tex(f)); if (body.sprite != sp) MapArt.SetSprite(body, sp, 0.55f); return; }
         body.color = Color.Lerp(new Color(0.45f, 0.33f, 0.24f), CrackedColor, f);
         for (int i = 0; i < cracks.Length; i++)
         {

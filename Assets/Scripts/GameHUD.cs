@@ -553,7 +553,7 @@ public class SeatHUD
             readyBig.color = slot.team.color;
             readyWait.text = count >= 4 ? "Tout le monde est prêt !" : $"En attente des autres joueurs…  ({count}/4 prêts)";
             readyRules.text =
-                $"Éteignez la bougie ennemie : <b><color=#FFD159>manche gagnée</color></b>\n" +
+                $"Éteignez la bougie ennemie : <b><color=#FFD159>+{S.killPoints:0} point</color></b> (elle se rallume dans son camp)\n" +
                 $"À {Clock(S.hillAppearAt)}, une <b>zone</b> s'ouvre : restez-y <b>seuls</b> pour la prendre, puis <b><color=#FFD159>+{S.pointsPerSecond:0} point / s</color></b>\n" +
                 $"<b>{S.scoreToWin:0} points</b> = manche gagnée  ·  <b>{S.roundsToWin} manches sur {S.roundsTotal}</b> pour gagner la partie";
         }
@@ -691,7 +691,7 @@ public class SeatHUD
 
     static readonly string[][] MapInfo =
     {
-        new[] { "Couloirs sans impasse : murs fissurés à casser à la hache, aux boules de feu…",
+        new[] { "Couloirs sans impasse éclairés aux torches : murs fissurés à casser…",
                 "Portails sur les murs : chacun mène à son symétrique, dans l'autre camp.",
                 "Scies qui font l'aller-retour d'un mur à l'autre." },
         new[] { "Arène ouverte parsemée d'arbres.",
@@ -717,7 +717,7 @@ public class SeatHUD
         SetName(GameManager.MapNames[choice], accents[choice], "");
         SetChips("");
         rowShift = 0f;
-        selStats.text = $"Kill = manche gagnée  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
+        selStats.text = $"Kill = +{gm.settings.killPoints:0} pt  ·  zone ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} pt/s  ·  {gm.settings.scoreToWin:0} pts par manche";
         for (int i = 0; i < 3; i++) SetRow(i, false, MapInfo[choice][i], "", TextDim);
         SetSpecial("RÈGLE", false, icons[choice], "VOTE", "La carte la plus votée est jouée (égalité : tirage au sort).");
         selConstraint.text = "";

@@ -32,10 +32,10 @@ public class CombatSettings
     [Header("Bougie")]
     public float meltPerSecond = 1.2f;
     public float radius = 0.38f;
-    public float lightBaseRadius = 4.5f;
+    public float lightBaseRadius = 6f;   // concept : 80 px d'art
     [Tooltip("Fraction du rayon/intensité de la lumière à 0 PV (la bougie ne rétrécit plus, sa lumière baisse)")]
     [Range(0, 1)] public float lightMinFrac = 0.35f;
-    public float candleLightIntensity = 1.3f;
+    public float candleLightIntensity = 1.7f;   // concept : puissance 1,7
     public float lightFlicker = 0.06f;
     [Tooltip("Ombres 2D des bougies/grande bougie (désactiver si l'iGPU peine). F6 en éditeur.")]
     public bool shadows = true;
@@ -196,6 +196,20 @@ public class CombatSettings
     public float trapHitCooldown = 1f;
     public int teleporterPairs = 3;
     public float teleportCooldown = 1f;
+    [Tooltip("Torches murales par camp (lumière du concept : #ff8a3a, puissance 1,45, rayon 78 px d'art)")]
+    public int mazeTorchesPerSide = 6;
+
+    [Header("Ambiance lumineuse (rendu des concepts V2)")]
+    [Tooltip("Lumière ambiante en jeu : #b9ab98 × 0,4 dans le concept (atténuée près des murs par l'occlusion ambiante)")]
+    [Range(0, 1)] public float conceptAmbient = 0.4f;
+    [Tooltip("Exposition du rendu (couleur = albédo × lumière × exposition, puis courbe de tons) : 1,45 dans le concept")]
+    public float conceptExposure = 1.45f;
+    [Tooltip("Force des halos additifs autour des flammes, portails et zone (0 = aucun)")]
+    [Range(0, 2)] public float glowStrength = 1f;
+    [Tooltip("Assombrissement des bords (1 = vignette du concept : 0,45 × (r / 0,8)³)")]
+    [Range(0, 1)] public float vignetteStrength = 1f;
+    [Tooltip("Particules d'ambiance qui flottent (lucioles, poussière, braises)")]
+    public int ambientMotes = 36;
 
     [Header("Forêt")]
     public int treesPerSide = 9;
@@ -216,6 +230,8 @@ public class CombatSettings
     public float rainMinHp = 1f;
 
     [Header("Manches et zone")]
+    [Tooltip("Points pour avoir éteint la bougie ennemie (elle se rallume après respawnDelay)")]
+    public float killPoints = 1f;
     [Tooltip("La zone apparaît après ce temps de manche (s)")]
     public float hillAppearAt = 60f;
     public float hillRadius = 2.4f;

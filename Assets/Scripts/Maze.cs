@@ -216,6 +216,10 @@ public class Maze : MonoBehaviour
         var pr = PlazaRows;
         vOpen[half - 1, pr[0]] = true;
         vOpen[half - 1, pr[1]] = true;
+        // Au moins deux entrées par camp (haut et bas de la place) : on revient sans cesse vers la zone
+        // après chaque réapparition, elle ne doit pas se verrouiller en tenant un seul couloir
+        hOpen[half - 2, pr[0]] = true;
+        hOpen[half - 2, pr[2]] = true;
 
         // 4) Miroir gauche → droite
         for (int cx = 0; cx < half - 1; cx++)
@@ -348,20 +352,14 @@ public class Maze : MonoBehaviour
     // Construction
     // =====================================================================
 
-    public static Color WallColor(MapKind k) => k == MapKind.Maze ? new Color(0.66f, 0.60f, 0.54f) : new Color(0.20f, 0.36f, 0.18f);
-
     public void Build(CombatSettings s, System.Random rng)
     {
-        var size = WorldSize;
-        Color left = kind == MapKind.Maze ? new Color(0.40f, 0.42f, 0.54f) : new Color(0.27f, 0.42f, 0.36f);
-        Color right = kind == MapKind.Maze ? new Color(0.54f, 0.40f, 0.40f) : new Color(0.40f, 0.42f, 0.27f);
-        var fl = Shapes.Sprite(transform, "Floor Bleu", Shapes.Square, left, -20, true, new Vector2(-size.x / 4f, 0));
-        fl.transform.localScale = new Vector3(size.x / 2f, size.y, 1);
-        var fr = Shapes.Sprite(transform, "Floor Rouge", Shapes.Square, right, -20, true, new Vector2(size.x / 4f, 0));
-        fr.transform.localScale = new Vector3(size.x / 2f, size.y, 1);
+        string F = MapArt.Folder(kind);
+        BuildExterior(F);
+        BuildFloor(F);
 
-        // Murs fusionnés en grands rectangles (hors murs fissurés)
-        Color wallColor = WallColor(kind);
+        // Murs : collision et ombres sur de grands rectangles fusionnés (invisibles),
+        // rendu tuile par tuile (labyrinthe) ou lisière répétée (forêt)
         var used = new bool[W, H];
         for (int y = 0; y < H; y++)
         for (int x = 0; x < W; x++)
@@ -382,11 +380,14 @@ public class Maze : MonoBehaviour
                 used[x + i, y + j] = true;
 
             Vector2 center = (TileCenter(x, y) + TileCenter(x + w - 1, y + h - 1)) * 0.5f;
-            var sr = Shapes.Sprite(transform, "Wall", Shapes.Square, wallColor, 0, true, center);
+            var sr = Shapes.Sprite(transform, "Wall", Shapes.Square, Color.clear, 0, true, center);
             sr.transform.localScale = new Vector3(w * ts, h * ts, 1);
             sr.gameObject.AddComponent<BoxCollider2D>();
             if (s.shadows) AddShadow(sr.gameObject);
+            if (kind == MapKind.Forest)
+                MapArt.Tiled(transform, "Hedge", F + "exterieur_lisiere", 1, center, new Vector2(w * ts, h * ts));
         }
+        if (kind == MapKind.Maze) { BuildWallTiles(F); BuildWallOverlay(rng); }
 
         foreach (var (a, b) in breakableSegments)
         {
@@ -396,6 +397,218 @@ public class Maze : MonoBehaviour
         }
 
         if (kind == MapKind.Forest) PlantTrees(s, rng);
+        ScatterDecor(F, rng);
+    }
+
+    // ---------- Habillage (textures V2) ----------
+
+    /// <summary>Fond autour de la carte : feuillage sombre (labyrinthe : teinte de camp atténuée ; forêt : lisière neutre).</summary>
+    void BuildExterior(string F)
+    {
+        var size = WorldSize + new Vector2(40f, 30f);
+        if (kind == MapKind.Maze)
+        {
+            MapArt.Tiled(transform, "Exterieur Bleu", F + "exterieur_feuillage_bleu", -30, new Vector2(-size.x / 4f, 0), new Vector2(size.x / 2f, size.y));
+            MapArt.Tiled(transform, "Exterieur Rouge", F + "exterieur_feuillage_rouge", -30, new Vector2(size.x / 4f, 0), new Vector2(size.x / 2f, size.y));
+        }
+        else MapArt.Tiled(transform, "Exterieur", F + "exterieur_lisiere", -30, Vector2.zero, size);
+    }
+
+    /// <summary>
+    /// Sol en blocs de 64 px d'art (4 tuiles), alignés sur l'axe central : le bloc du milieu porte le liseré d'or,
+    /// les blocs du bord sont découpés à la taille exacte de la carte. Variantes tirées en miroir gauche/droite.
+    /// </summary>
+    void BuildFloor(string F)
+    {
+        float B = 64f * MapArt.Px;
+        Vector2 half = WorldSize * 0.5f;
+        int nx = Mathf.CeilToInt((half.x - B / 2f) / B), ny = Mathf.CeilToInt(half.y / B);
+        for (int i = -nx; i <= nx; i++)
+        for (int j = -ny; j < ny; j++)
+        {
+            float x0 = -B / 2f + i * B, y0 = j * B;
+            float cx0 = Mathf.Max(x0, -half.x), cx1 = Mathf.Min(x0 + B, half.x), cy0 = Mathf.Max(y0, -half.y), cy1 = Mathf.Min(y0 + B, half.y);
+            if (cx1 <= cx0 || cy1 <= cy0) continue;
+            float v = Hash(Mathf.Abs(i), j);
+            string tex;
+            if (kind == MapKind.Maze)
+                tex = i == 0 ? "sol_transition_lisere_or" : i < 0 ? (v < 0.3f ? "sol_dalles_mousse_bleu" : "sol_dalles_bleu") : (v < 0.3f ? "sol_dalles_braise_rouge" : "sol_dalles_rouge");
+            else
+                tex = i == 0 ? "sol_lisere_or" : Mathf.Abs(i) == 1 && v < 0.5f ? "sol_dalles_enfouies" : "sol_sous_bois";
+            // partie visible du bloc, en pixels de texture (origine en bas à gauche)
+            var part = new RectInt(Mathf.RoundToInt((cx0 - x0) / MapArt.Px), Mathf.RoundToInt((cy0 - y0) / MapArt.Px),
+                                   Mathf.RoundToInt((cx1 - cx0) / MapArt.Px), Mathf.RoundToInt((cy1 - cy0) / MapArt.Px));
+            var sp = MapArt.Get(F + tex, part, Vector2.zero);
+            if (sp == null) continue;
+            MapArt.AddGlow(MapArt.Banded(Shapes.Sprite(transform, "Floor", sp, Color.white, -20, true, new Vector2(cx0, cy0))), 0.35f);   // braises dans les joints
+        }
+    }
+
+    static float Hash(int a, int b)
+    {
+        unchecked
+        {
+            int h = a * 374761393 + b * 668265263 + 1274126177;
+            h = (h ^ (h >> 13)) * 1274126177;
+            return ((h ^ (h >> 16)) & 0x7fffffff) / (float)int.MaxValue;
+        }
+    }
+
+    bool WallTile(int x, int y) => x >= 0 && y >= 0 && x < W && y < H && solid[x, y] && !breakable[x, y];
+
+    /// <summary>
+    /// Murs du labyrinthe tuile par tuile : module choisi selon les voisins (bloc isolé, embout, droit, angle, T, croisement),
+    /// retourné ou pivoté au besoin. Pierre « bleue » à gauche, « rouge » à droite (teintes atténuées en V2).
+    /// </summary>
+    void BuildWallTiles(string F)
+    {
+        for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+        {
+            if (!WallTile(x, y)) continue;
+            int m = (WallTile(x, y + 1) ? 1 : 0) | (WallTile(x + 1, y) ? 2 : 0) | (WallTile(x, y - 1) ? 4 : 0) | (WallTile(x - 1, y) ? 8 : 0);
+            string shape; bool fx = false, fy = false; float rot = 0f;
+            switch (m)
+            {
+                case 0: shape = "bloc_isole"; break;
+                case 2: shape = "embout_gauche"; break;
+                case 8: shape = "embout_gauche"; fx = true; break;
+                case 1: shape = "embout_gauche"; rot = 90f; break;
+                case 4: shape = "embout_gauche"; rot = -90f; break;
+                case 10: shape = "horizontal"; break;
+                case 5: shape = "vertical"; break;
+                case 6: shape = "angle_bas_droite"; break;
+                case 12: shape = "angle_bas_droite"; fx = true; break;
+                case 3: shape = "angle_bas_droite"; fy = true; break;
+                case 9: shape = "angle_bas_droite"; fx = fy = true; break;
+                case 14: shape = "jonction_t_bas"; break;
+                case 11: shape = "jonction_t_bas"; fy = true; break;
+                case 7: shape = "jonction_t_bas"; rot = 90f; break;
+                case 13: shape = "jonction_t_bas"; rot = -90f; break;
+                default: shape = "croisement"; break;
+            }
+            Vector2 p = TileCenter(x, y);
+            string side = p.x < -0.01f ? "bleu" : p.x > 0.01f ? "rouge" : (y % 2 == 0 ? "bleu" : "rouge");
+            // copie retournée de la texture (et de sa carte de normales) plutôt que flipX/flipY, que l'éclairage 2D ignore pour les normales
+            var sp = MapArt.Get($"{F}mur_pierre_{side}_{shape}", null, new Vector2(0.5f, 0.5f), fx, fy);
+            if (sp == null) continue;
+            var sr = MapArt.Banded(Shapes.Sprite(transform, "WallTile", sp, Color.white, 0, true, p));
+            sr.transform.localRotation = Quaternion.Euler(0, 0, rot);
+        }
+    }
+
+    /// <summary>
+    /// Végétation au pied des murs, en miroir, hors de la zone et des départs. Labyrinthe (concept : ~120 touffes) :
+    /// fougères bleu-vert / ronces rouges collées aux murs, champignons / braises dont une partie éclaire faiblement (0,12, rayon 26 px).
+    /// </summary>
+    void ScatterDecor(string F, System.Random rng)
+    {
+        bool mz = kind == MapKind.Maze;
+        string[] left = mz ? new[] { "decor_fougere_bleu", "decor_champignons_bleu" } : new[] { "decor_fougere", "decor_champignons" };
+        string[] right = mz ? new[] { "decor_ronces_rouge", "decor_braises_rouge" } : left;
+        int wanted = mz ? 30 : 10;
+        float spacing = mz ? 1.3f : 2.5f;
+        Vector2 spawn = CellCenter(1, rows / 2);
+        var spots = new List<(Vector2 p, int v)>();
+        for (int attempt = 0; attempt < 1500 && spots.Count < wanted; attempt++)
+        {
+            Vector2 p = floorTiles[rng.Next(floorTiles.Count)];
+            if (p.x > -1.5f) continue;
+            var t = TileOf(p);
+            // collée au mur voisin (le concept les pose à moins de 5 px d'art d'un mur)
+            var dirs = new List<Vector2Int>();
+            foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
+                if (solid[t.x + d.x, t.y + d.y]) dirs.Add(d);
+            if (mz && dirs.Count == 0) continue;
+            if ((p - spawn).magnitude < 2f) continue;
+            if (dirs.Count > 0)
+            {
+                var d = dirs[rng.Next(dirs.Count)];
+                p += (Vector2)d * ts * 0.32f + new Vector2(d.y, d.x) * ((float)rng.NextDouble() - 0.5f) * ts * 0.8f;
+            }
+            else p += new Vector2((float)rng.NextDouble() - 0.5f, (float)rng.NextDouble() - 0.5f) * 0.4f;
+            bool ok = true;
+            foreach (var h in hillCenters) if ((p - h).magnitude < 3.2f) ok = false;
+            foreach (var q in spots) if ((p - q.p).magnitude < spacing) ok = false;
+            if (!mz)
+                foreach (var tr in trees) if ((p - tr.pos).magnitude < tr.r + 0.4f) ok = false;
+            if (!ok) continue;
+            spots.Add((p, rng.NextDouble() < 0.7 ? 0 : 1));
+        }
+        foreach (var (p, v) in spots)
+        {
+            float size = v == 0 ? 1.1f : 0.6f;
+            bool lamp = mz && v == 1 && rng.NextDouble() < 0.55;
+            foreach (var (q, warm) in new[] { (p, false), (new Vector2(-p.x, p.y), true) })
+            {
+                var sr = MapArt.Place(transform, "Decor", F + (warm ? right[v] : left[v]), -15, q, size);
+                if (lamp)
+                    ConceptLighting.Setup(sr.gameObject.AddComponent<UnityEngine.Rendering.Universal.Light2D>(),
+                        ConceptLighting.Hex(warm ? "#ff4b00" : "#58d8ff"), 0.12f, 26f, 9f);
+            }
+        }
+    }
+
+    // ---------- Lierre et taches sur les murs (concept) ----------
+
+    static float Hash01(int x, int y, int s)
+    {
+        unchecked
+        {
+            uint h = (uint)(x * 374761393 + y * 668265263 + s * 2147483647);
+            h = (h ^ (h >> 13)) * 1274126177u;
+            return ((h ^ (h >> 16)) & 0xffffff) / 16777216f;
+        }
+    }
+
+    static float ValueNoise(float x, float y, int s)
+    {
+        int i = Mathf.FloorToInt(x), j = Mathf.FloorToInt(y);
+        float u = x - i, v = y - j;
+        u = u * u * (3f - 2f * u); v = v * v * (3f - 2f * v);
+        return Mathf.Lerp(Mathf.Lerp(Hash01(i, j, s), Hash01(i + 1, j, s), u), Mathf.Lerp(Hash01(i, j + 1, s), Hash01(i + 1, j + 1, s), u), v);
+    }
+
+    static float Fbm(float x, float y, int s) => ValueNoise(x, y, s) * 0.5f + ValueNoise(x * 2f, y * 2f, s + 1) * 0.3f + ValueNoise(x * 4f, y * 4f, s + 2) * 0.2f;
+
+    static Color32 Lin(string hex, float k)
+    {
+        ColorUtility.TryParseHtmlString(hex, out var c);
+        var l = c.linear * k;
+        var g = new Color(l.r, l.g, l.b).gamma;
+        return new Color32((byte)(Mathf.Clamp01(g.r) * 255f), (byte)(Mathf.Clamp01(g.g) * 255f), (byte)(Mathf.Clamp01(g.b) * 255f), 255);
+    }
+
+    /// <summary>
+    /// Couche posée sur les murs, pixel d'art par pixel d'art, avec la règle du concept :
+    /// côté bleu, lierre (bruit > 0,62) #4a8a76 / #2a564f ; côté rouge, taches (bruit > 0,63) #5b3a3c. Murs fissurés non couverts.
+    /// </summary>
+    void BuildWallOverlay(System.Random rng)
+    {
+        int w = W * 16, h = H * 16, seed = rng.Next(1000);
+        var px = new Color32[w * h];
+        int mid = w / 2, n = 0;
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            int tx = x / 16, ty = y / 16;
+            if (!solid[tx, ty] || breakable[tx, ty]) continue;
+            // côté du pixel (mélange bruité près de l'axe, comme le concept), en miroir pour l'équité
+            int mx = x < mid ? x : w - 1 - x;
+            float tcold = Mathf.Clamp01((float)(mid - x) / 26f + 0.5f + (Fbm(mx / 9f, y / 9f, seed + 40) - 0.5f) * 1.6f * (Mathf.Abs(x - mid) < 30 ? 1f : 0f));
+            bool cold = tcold > 0.5f;
+            float ivy = Fbm(mx / 10f, y / 10f, seed + 130), g2 = Hash01(mx >> 1, y >> 1, seed + 10);
+            if (g2 >= 0.9f) continue;
+            if (cold && ivy > 0.62f) { px[y * w + x] = g2 > 0.5f ? Lin("#4a8a76", 0.85f) : Lin("#2a564f", 0.85f); n++; }
+            else if (!cold && ivy > 0.63f) { px[y * w + x] = Lin("#5b3a3c", 0.85f + g2 * 0.3f); n++; }
+        }
+        if (n == 0) return;
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { name = "WallOverlay", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+        tex.SetPixels32(px);
+        tex.Apply(false, true);
+        var sp = Sprite.Create(tex, new Rect(0, 0, w, h), Vector2.zero, 16f / ts, 0, SpriteMeshType.FullRect);
+        Vector2 origin = TileCenter(0, 0) - Vector2.one * ts * 0.5f;
+        MapArt.Banded(Shapes.Sprite(transform, "WallOverlay", sp, Color.white, 1, true, origin));
     }
 
     bool IsMergeable(int x, int y, bool[,] used) => solid[x, y] && !breakable[x, y] && !used[x, y];
