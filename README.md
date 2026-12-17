@@ -1,6 +1,6 @@
 # MeltOut (refonte de ProtoSae)
 
-Combat 2 contre 2 en manches (kills + zone à capturer) pour la table cocktail Anatidae (Unity 6000.3, URP 2D, WebGL).
+Combat 2 contre 2 en manches (kills + zone à capturer) pour la table cocktail Anatidae (Unity 6000.7 LTS, URP 2D, WebGL).
 Tout le monde est construit par code au lancement (`GameManager`), aucune scène à éditer.
 
 ## Déroulé
@@ -27,15 +27,51 @@ Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque :
 
 ## Cartes
 
-- **Labyrinthe** (12 × 7 cellules, miroir gauche/droite, aucune impasse) : murs fissurés destructibles,
+- **Labyrinthe** (12 × 7 cellules, miroir gauche/droite, aucune impasse) : ambiance tamisée éclairée par des torches
+  murales, place centrale de la zone accessible par au moins deux entrées par camp, murs fissurés destructibles,
   portails posés sur des murs générés (chacun relié à son symétrique), scies qui font l'aller-retour
   d'un mur à l'autre (-12 PV).
 - **Forêt** : arène avec des arbres. Boule de feu ou foudre = l'arbre prend feu. Averses en courbes de
   Bézier qui traversent la carte ; dessous, la fonte est ×6 et passe sous le minimum de PV.
 
-**But** : partie en 3 manches, la première équipe à 2 manches gagne. Une manche se gagne en **éteignant la bougie
-ennemie**, ou à **30 points** : après 1 minute, une zone s'ouvre au centre de la carte ; y rester seul la passe à sa
-couleur, puis elle rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
+**Habillage (textures V2)** : les deux cartes utilisent les textures pixel art V2 placées dans
+`Assets/Resources/MapTextures/Labyrinthe` et `Assets/Resources/MapTextures/Foret`, à leur résolution d'origine
+(16 px d'art = 1 tuile). `MapArt.cs` les charge et en fait des sprites ; `Assets/Editor/MapTextureImporter.cs`
+règle leur import (filtre Point, sans compression ni mipmaps).
+- Sols : blocs de 4 tuiles, avec un liseré d'or sur l'axe central.
+- Murs du labyrinthe : un module par tuile, choisi selon les murs voisins ; murs de cire en 3 états d'usure.
+- Décor : torches, bougies, végétation.
+- Zone : autel éteint, puis cercle neutre ou à la couleur de l'équipe, avec la grande bougie.
+- Portails et scies.
+- Arbres : vivant, en feu, puis souche calcinée.
+
+**Éclairage** : le jeu reproduit le modèle de rendu des scripts qui ont produit les concepts V2 (`maps_V2/scripts/render-*-V2.js`), sur les deux cartes.
+- Normal maps : chaque texture a sa normal map dans `Resources/MapTextures/{Labyrinthe,Foret}/Normals/`.
+  - Elles sont générées par `node maps_V2/scripts/generate-normal-maps.js <textures> <sortie>`, avec les mêmes règles de relief que le concept : murs biseautés et joints creusés, cire fissurée, sol aux joints creux, objets bombés.
+  - `MapArt` les attache aux sprites (texture secondaire `_NormalMap`). Les copies retournées en X/Y ont leur normal map corrigée.
+- Shader `Resources/ConceptLit.shader` : une copie du Sprite-Lit d'URP qui applique la formule du concept.
+  - Occlusion ambiante près des murs.
+  - Plafond doux de la lumière.
+  - Lumière en 9 paliers avec tramage de Bayer, calé sur le pixel d'art. Le sol et les murs utilisent `MapArt.Banded`.
+  - Exposition ×1,45, puis courbe de tons.
+- `ConceptLighting.cs` règle chaque lumière sur les valeurs du concept, converties en unités du jeu (1 pixel d'art = 0,075 u) : couleur en espace linéaire, puissance, rayon, hauteur de la source pour le relief, atténuation (1 − d/r)^1,7.
+  - Torches : #ff8a3a, puissance 1,45, rayon 78 px.
+  - Bougies des joueurs : bleu #62bcff ou orange #ffb060.
+  - Zone : #ff9a3a, puissance 2,9, rayon 160 px, plus une lueur rouge.
+  - Portails, arbres en feu, bougies de la forêt, champignons et braises.
+- Émission : les pixels vifs des textures (flammes, braises, runes rouges, fissures de cire) brillent par une couche additive (`MapArt.AddGlow`). C'est le `glow()` du concept.
+- Murs du labyrinthe : une couche de lierre (côté bleu) et de taches (côté rouge) est posée au pixel d'art avec la règle de bruit du concept. De la végétation pousse au pied des murs.
+- Halos additifs (`GlowAdditive.shader`), vacillement (`LightFlicker.cs`), particules (`AmbientMotes.cs`) et vignette au profil du concept.
+
+Réglages dans `CombatSettings`, section « Ambiance lumineuse » : `conceptAmbient` (0,4), `conceptExposure` (1,45), `glowStrength`, `vignetteStrength` et `ambientMotes`.
+
+La forêt n'a plus de couleurs d'équipe. Si une texture manque, le jeu
+revient aux formes procédurales.
+
+**But** : partie en 3 manches, la première équipe à 2 manches gagne. Une manche se gagne à **30 points** :
+**éteindre la bougie ennemie** rapporte 1 point (elle se rallume au fond de son camp, loin de l'adversaire, après
+4 s) ; après 1 minute, une zone s'ouvre au centre de la carte ; y rester seul la passe à sa couleur, puis elle
+rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
 Égalité au vote de la carte : une roulette départage.
 
 ## Lancer / tester

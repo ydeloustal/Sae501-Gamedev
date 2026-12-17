@@ -24,3 +24,4 @@ sysinfo.txt
 *.aab
 *.unitypackage
 __pycache__/
+*.slnx

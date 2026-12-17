@@ -6,10 +6,16 @@ using UnityEngine;
 public static class Shapes
 {
     public static Sprite Square, Circle, Ring, ThinRing, DashRing, Triangle, Arc, Glow;
+    /// <summary>Halo doux (cœur lumineux + longue traîne) pour le matériau additif ; bord d'écran assombri (vignette).</summary>
+    public static Sprite Halo, Vignette;
     /// <summary>Rectangle aux coins arrondis, découpé en 9 (Image.Type.Sliced) : rayon de 24 px UI avec pixelsPerUnitMultiplier = 1.</summary>
     public static Sprite Rounded;
     public const float RoundedRadius = 24f;
     public static Material Lit, Unlit;
+    /// <summary>Décor texturé : lumière en paliers tramés comme le concept.</summary>
+    public static Material LitBanded;
+    /// <summary>Mélange additif : les halos éclaircissent ce qui est dessous (équivalent léger d'un bloom, sans post-traitement).</summary>
+    public static Material Additive;
     static readonly Dictionary<string, Sprite> icons = new();
 
     public static void Init()
@@ -20,6 +26,18 @@ public static class Shapes
         Unlit = Resources.Load<Material>("SpriteUnlit");
         if (Lit == null) Lit = new Material(Shader.Find("Universal Render Pipeline/2D/Sprite-Lit-Default"));
         if (Unlit == null) Unlit = new Material(Shader.Find("Universal Render Pipeline/2D/Sprite-Unlit-Default"));
+        // Rendu des concepts V2 : sprites éclairés « plats » (personnages, effets) ; le décor texturé utilise la variante en paliers (MapArt)
+        var concept = Resources.Load<Shader>("ConceptLit");
+        if (concept != null)
+        {
+            Lit = new Material(concept) { name = "ConceptLitFlat" };
+            Lit.SetFloat("_Banded", 0f);
+            LitBanded = new Material(concept) { name = "ConceptLitBanded" };
+            LitBanded.SetFloat("_Banded", 1f);
+        }
+        else LitBanded = Lit;
+        var add = Resources.Load<Shader>("GlowAdditive");
+        Additive = add != null ? new Material(add) { name = "GlowAdditive" } : Unlit;
 
         Square = Make("square", 8, p => 1f);
         Circle = Make("circle", 64, p => Fill(p.magnitude - 0.97f, 64));
@@ -34,6 +52,9 @@ public static class Shapes
         Triangle = Make("triangle", 64, p => Fill(Tri(p, new Vector2(0, 0.95f), new Vector2(-0.82f, -0.7f), new Vector2(0.82f, -0.7f)), 64));
         Arc = Make("arc", 64, p => p.y < -0.05f ? 0f : Fill(Mathf.Abs(p.magnitude - 0.85f) - 0.13f, 64));
         Glow = Make("glow", 64, p => { float r = Mathf.Clamp01(1f - p.magnitude); return r * r; });
+        Halo = Make("halo", 128, p => { float d = p.magnitude, r = Mathf.Clamp01(1f - d); return r * r * 0.7f + Mathf.Exp(-d * d * 12f) * 0.3f; });
+        // vignette du concept : 0,45 × (hypot(1,25·x, y) / 0,8)³ sur le cadre (le sprite couvre deux fois le cadre)
+        Vignette = Make("vignette", 128, p => { float r = Mathf.Sqrt(p.x * 1.25f * p.x * 1.25f + p.y * p.y) / 0.8f; return 0.45f * r * r * r; });
         Rounded = MakeRounded();
 
         BuildIcons();
@@ -54,6 +75,14 @@ public static class Shapes
         sr.color = color;
         sr.sortingOrder = order;
         sr.sharedMaterial = lit ? Lit : Unlit;
+        return sr;
+    }
+
+    /// <summary>Halo additif (lueur autour d'une source de lumière). La couleur et son alpha règlent la force de la lueur.</summary>
+    public static SpriteRenderer GlowSprite(Transform parent, string name, Color color, int order, Vector2 localPos = default, float scale = 1f)
+    {
+        var sr = Sprite(parent, name, Halo, color, order, false, localPos, scale);
+        sr.sharedMaterial = Additive;
         return sr;
     }
 

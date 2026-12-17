@@ -37,20 +37,38 @@ public class Teleporter : MonoBehaviour
         portal.transform.localScale = new Vector3(0.35f, 1.6f, 1);
         swirl = Shapes.Sprite(transform, "Swirl", Shapes.DashRing, Color.white, 5, false, new Vector2(0.08f, 0));
         swirl.transform.localScale = new Vector3(0.3f, 1.3f, 1);
-        Shapes.Sprite(transform, "Glow", Shapes.Glow, new Color(c.r, c.g, c.b, 0.5f), -12, false, new Vector2(0.45f, 0), 1.6f);
+        // Texture V2 du portail (couleur de la paire)
+        int idx = System.Array.IndexOf(PairColors, c);
+        var art = MapArt.Get("Labyrinthe/" + (idx == 1 ? "portail_violet" : idx == 2 ? "portail_jaune" : "portail_turquoise"));
+        if (art != null)
+        {
+            portal.sprite = art;
+            portal.color = new Color(1f, 1f, 1f, 0.95f);
+            portal.transform.localScale = Vector3.one * 1.9f / (32f * MapArt.Px);
+            portal.transform.localPosition = new Vector2(0.1f, 0f);
+            swirl.color = new Color(1f, 1f, 1f, 0.35f);
+        }
+        // Lueur colorée qui respire : large halo sur le sol devant le portail + cœur vif sur l'arche
+        float g = GameManager.I.settings.glowStrength;
+        var wide = Shapes.GlowSprite(transform, "Halo", new Color(c.r, c.g, c.b, 0.45f * g), 3, new Vector2(0.5f, 0), 3.2f);
+        var core = Shapes.GlowSprite(transform, "HaloCore", new Color(Mathf.Lerp(c.r, 1f, 0.4f), Mathf.Lerp(c.g, 1f, 0.4f), Mathf.Lerp(c.b, 1f, 0.4f), 0.6f * g), 6, new Vector2(0.1f, 0), 1.3f);
+        core.transform.localScale = new Vector3(0.9f, 1.8f, 1f);
 
         var col = gameObject.AddComponent<BoxCollider2D>();
         col.isTrigger = true;
         col.offset = new Vector2(0.25f, 0);
         col.size = new Vector2(0.5f, 1.4f);
 
-        var l = gameObject.AddComponent<Light2D>();
-        l.lightType = Light2D.LightType.Point;
-        l.color = c;
-        l.intensity = 0.9f;
-        l.pointLightInnerRadius = 0.2f;
-        l.pointLightOuterRadius = 2.2f;
-        l.shadowsEnabled = false;
+        // lumière du portail (concept) : sa couleur, puissance 1,25, rayon 56 px, hauteur 15 px, posée 8 px devant l'arche
+        var lgo = new GameObject("Light");
+        lgo.transform.SetParent(transform, false);
+        lgo.transform.localPosition = new Vector2(8f * ConceptLighting.ArtPx, 0f);
+        var l = ConceptLighting.Setup(lgo.AddComponent<Light2D>(), c.linear, 1.25f, 56f, 15f);
+        LightFlicker.Add(gameObject, l, 0.22f, 1f, true, wide, core);
+        // étincelles qui montent du portail
+        sparks = new SpriteRenderer[6];
+        for (int i = 0; i < sparks.Length; i++)
+            sparks[i] = Shapes.GlowSprite(transform, "Spark", c, 7, default, 0.16f);
     }
 
     void OnTriggerEnter2D(Collider2D other) => TryUse(other);
@@ -71,9 +89,20 @@ public class Teleporter : MonoBehaviour
         GameManager.I.Popup(c.Pos, "TÉLÉPORTÉ", color, 0.9f);
     }
 
+    SpriteRenderer[] sparks;
+
     void Update()
     {
         float t = Time.time + phase;
+        // étincelles : chacune s'élève depuis l'arche en s'éteignant, puis repart (cycle décalé)
+        for (int i = 0; i < sparks.Length; i++)
+        {
+            float k = Mathf.Repeat(t * 0.45f + i / (float)sparks.Length, 1f);
+            float side = Mathf.Sin(i * 12.9898f) * 0.55f;
+            sparks[i].transform.localPosition = new Vector2(0.15f + k * 0.9f, side + Mathf.Sin(t * 3f + i) * 0.08f);
+            var sc = color; sc.a = Mathf.Sin(k * Mathf.PI) * 0.8f;
+            sparks[i].color = sc;
+        }
         swirl.transform.localScale = new Vector3(0.3f, 1.3f * (0.85f + 0.15f * Mathf.Sin(t * 3f)), 1);
         var c = portal.color;
         c.a = 0.65f + 0.25f * Mathf.Sin(t * 2.3f);
