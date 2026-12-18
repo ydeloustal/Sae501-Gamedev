@@ -30,8 +30,9 @@ public class BriefingPanel
     readonly Image zoneFill, zoneRing, zoneMe, killFlame, killSmoke;
     readonly Text zonePlus, killPlus, waitText;
 
-    static readonly Color Panel = new Color(0.043f, 0.043f, 0.078f, 1f), CardBg = new Color(0.086f, 0.086f, 0.12f), KeyBg = new Color(0.2f, 0.2f, 0.27f);
-    static readonly Color Gold = new Color(1f, 0.82f, 0.35f), Dim = new Color(0.72f, 0.72f, 0.78f), Ink = new Color(0.043f, 0.043f, 0.078f), Green = new Color(0.45f, 0.9f, 0.5f);
+    // Palette de la DA pixel art (voir Pix)
+    static readonly Color Panel = Pix.PanelBg, CardBg = Pix.CardBg, KeyBg = Pix.PipOff;
+    static readonly Color Gold = Pix.Gold, Dim = Pix.Dim, Ink = Pix.PanelBg, Green = Pix.Hex("6fd66f");
 
     public BriefingPanel(Transform parent, GameManager manager, PlayerSlot s)
     {
@@ -39,8 +40,7 @@ public class BriefingPanel
         slot = s;
         Color tc = s.team.color;
         root = UI.Rect(parent, "Briefing", Vector2.zero, new Vector2(1040, 320), new Vector2(0.5f, 0f));
-        UI.Round(UI.Img(root, "Accent", Shapes.Square, tc, Vector2.zero, new Vector2(1040, 320)), 14);
-        UI.Round(UI.Img(root, "Bg", Shapes.Square, Panel, new Vector2(0, -2.5f), new Vector2(1040, 315)), 14);
+        UI.Frame(root, "Frame", tc, Panel, Vector2.zero, new Vector2(1040, 320));
         title = UI.Label(root, "", new Vector2(0, 128), new Vector2(980, 34), 27, Color.white, TextAnchor.MiddleCenter, true);
         footer = UI.Label(root, "", new Vector2(0, -136), new Vector2(980, 26), 19, Gold, TextAnchor.MiddleCenter, true);
         for (int i = 0; i < 3; i++) dots[i] = UI.Img(root, "Dot", Shapes.Circle, Dim, new Vector2(466 + i * 17, 140), new Vector2(10, 10));
@@ -80,13 +80,13 @@ public class BriefingPanel
         p = pages[2].transform;
         var S = gm.settings;
         var foe = gm.OtherTeam(s.team).color;
-        var a = Card(p, -340, "1", "ÉTEIGNEZ L'ENNEMI", $"Sa bougie s'éteint à 0 PV :\n<color=#FFD159>+{S.killPoints:0} point</color>. Elle se rallume ensuite.");
+        var a = Card(p, -340, "1", "ÉTEIGNEZ L'ENNEMI", $"Sa bougie s'éteint à 0 PV :\n<color=#F0B545>+{S.killPoints:0} point</color>. Elle se rallume ensuite.");
         UI.Img(a, "Foe", Shapes.Circle, Color.Lerp(foe, Color.white, 0.25f), new Vector2(0, 34), new Vector2(46, 46));
         killFlame = UI.Img(a, "Flame", Shapes.Circle, new Color(1f, 0.82f, 0.4f), new Vector2(0, 34), new Vector2(19, 19));
         killSmoke = UI.Img(a, "Smoke", Shapes.Glow, new Color(0.8f, 0.8f, 0.85f), new Vector2(0, 50), new Vector2(40, 40));
         killPlus = UI.Label(a, $"+{S.killPoints:0}", new Vector2(70, 40), new Vector2(80, 40), 32, tc, TextAnchor.MiddleCenter, true);
 
-        var b = Card(p, 0, "2", $"PRENEZ LA ZONE, À {Clock(S.hillAppearAt)}", $"Au centre de la carte. Restez dedans\n<color=#FFD159>{S.captureTime:0} s, sans l'ennemi</color> : elle est à vous.");
+        var b = Card(p, 0, "2", $"PRENEZ LA ZONE, À {Clock(S.hillAppearAt)}", $"Au centre de la carte. Restez dedans\n<color=#F0B545>{S.captureTime:0} s, sans l'ennemi</color> : elle est à vous.");
         zoneFill = UI.Img(b, "ZoneFill", Shapes.Circle, Color.clear, new Vector2(0, 34), new Vector2(96, 96));
         zoneRing = UI.Img(b, "ZoneRing", Shapes.Ring, Color.white, new Vector2(0, 34), new Vector2(100, 100));
         zoneRing.type = Image.Type.Filled;
@@ -95,11 +95,11 @@ public class BriefingPanel
         UI.Img(b, "BigCandle", Shapes.Circle, new Color(1f, 0.9f, 0.7f), new Vector2(0, 34), new Vector2(20, 20));
         zoneMe = UI.Img(b, "Me", Shapes.Circle, Color.Lerp(tc, Color.white, 0.25f), Vector2.zero, new Vector2(26, 26));
 
-        var c = Card(p, 340, "3", "GARDEZ-LA", $"<color=#FFD159>+{S.pointsPerSecond:0} point par seconde</color>, même si vous\nen sortez, tant que l'ennemi ne la reprend pas.");
+        var c = Card(p, 340, "3", "GARDEZ-LA", $"<color=#F0B545>+{S.pointsPerSecond:0} point par seconde</color>, même si vous\nen sortez, tant que l'ennemi ne la reprend pas.");
         UI.Img(c, "Zone", Shapes.Circle, new Color(tc.r, tc.g, tc.b, 0.4f), new Vector2(0, 34), new Vector2(96, 96));
         UI.Img(c, "ZoneRing", Shapes.Ring, tc, new Vector2(0, 34), new Vector2(100, 100));
         zonePlus = UI.Label(c, "+1", new Vector2(0, 34), new Vector2(120, 50), 36, Color.white, TextAnchor.MiddleCenter, true);
-        zonePlus.gameObject.AddComponent<Outline>().effectColor = Color.black;
+        UI.Drop(zonePlus, Color.black);
         UI.Label(p, $"{S.scoreToWin:0} points = 1 manche  ·  {S.roundsToWin} manches = victoire  ·  votre bougie fond : ramassez la cire blanche pour vous soigner",
                  new Vector2(0, -108), new Vector2(1000, 24), 17, Color.white, TextAnchor.MiddleCenter);
 
@@ -158,7 +158,7 @@ public class BriefingPanel
         switch (page)
         {
             case 0:
-                title.text = "VOUS ÊTES <color=#FFD159>2</color> DANS LA MÊME BOUGIE";
+                title.text = "VOUS ÊTES <color=#F0B545>2</color> DANS LA MÊME BOUGIE";
                 footer.text = passed ? "BRAVO !" : blink ? "ESSAYEZ VOS 3 BOUTONS" : "";
                 Page1();
                 break;
@@ -175,7 +175,7 @@ public class BriefingPanel
                 }
                 star.enabled = passed;
                 if (passed) star.rectTransform.sizeDelta = Vector2.one * Mathf.Lerp(150f, 70f, gm.briefNext[slot.seat]);
-                chordText.text = "Appuyez sur GAUCHE et DROITE <color=#FFD159>EN MÊME TEMPS</color>";
+                chordText.text = "Appuyez sur GAUCHE et DROITE <color=#F0B545>EN MÊME TEMPS</color>";
                 break;
             case 2:
                 title.text = "COMMENT GAGNER";

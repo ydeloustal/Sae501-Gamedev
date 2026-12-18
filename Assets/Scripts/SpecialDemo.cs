@@ -9,7 +9,7 @@ public class SpecialDemo
     readonly Image meHp, foeHp, meHpBack, foeHpBack;
     readonly Text note;
     readonly Color team, enemy;
-    static readonly Color Gold = new Color(1f, 0.82f, 0.35f);
+    static readonly Color Gold = Pix.Gold;
 
     public SpecialDemo(Transform parent, Vector2 pos, Color teamColor, Color enemyColor)
     {
@@ -27,7 +27,7 @@ public class SpecialDemo
         (meHpBack, meHp) = Bar(team);
         (foeHpBack, foeHp) = Bar(enemy);
         note = UI.Label(root, "", new Vector2(0, -29), new Vector2(310, 18), 13, Gold, TextAnchor.MiddleCenter, true);
-        note.gameObject.AddComponent<Outline>().effectColor = new Color(0, 0, 0, 0.9f);
+        UI.Drop(note, new Color(0, 0, 0, 0.9f));
     }
 
     (Image, Image, Image) Candle(Color c)
