@@ -21,6 +21,7 @@ public class GameHUD : MonoBehaviour
     Text centerSub, centerCount;
     readonly Image[] pips = new Image[4];
     RectTransform popupLayer;
+    TitleBackdrop backdrop;
     readonly List<PopupItem> popups = new();
 
     class PopupItem { public Text text; public Vector2 world; public float t; public Color color; }
@@ -49,6 +50,9 @@ public class GameHUD : MonoBehaviour
         scaler.referenceResolution = new Vector2(RefWidth, RefHeight);
         scaler.matchWidthOrHeight = 0.5f;
 
+        // Décor des écrans hors partie (sol en cercles, logos) : sous tout le reste
+        backdrop = new TitleBackdrop(transform);
+
         popupLayer = UI.Rect(transform, "Popups", Vector2.zero, Vector2.zero);
         popupLayer.anchorMin = Vector2.zero;
         popupLayer.anchorMax = Vector2.one;
@@ -60,25 +64,17 @@ public class GameHUD : MonoBehaviour
 
     void BuildCenter()
     {
-        var box = UI.RoundMask(UI.Img(transform, "SelectCenter", Shapes.Square, new Color(0.06f, 0.06f, 0.1f, 1f), Vector2.zero, new Vector2(1240, 400)), 18);
+        // Plaque dorée au centre : logo entre une bougie rouge et une bougie bleue, puis la phase et les joueurs prêts
+        var box = UI.Frame(transform, "SelectCenter", Pix.Gold, Pix.PanelBg, Vector2.zero, new Vector2(1239, 399));
         center = box.gameObject;
-        var art = Resources.Load<Texture2D>("UI/arena-bg");
-        if (art != null)
-        {
-            var raw = UI.Rect(box.transform, "Arena", Vector2.zero, new Vector2(1240, 400)).gameObject.AddComponent<RawImage>();
-            raw.texture = art;
-            raw.color = new Color(1, 1, 1, 0.22f);
-            raw.raycastTarget = false;
-            // recadrage « cover » : l'image garde ses proportions
-            float aspect = (float)art.width / art.height, want = 1240f / 400f;
-            raw.uvRect = aspect > want ? new Rect((1f - want / aspect) / 2f, 0f, want / aspect, 1f)
-                                       : new Rect(0f, (1f - aspect / want) / 2f, 1f, aspect / want);
-        }
-        UI.Label(box.transform, "MELTOUT", new Vector2(0, 52), new Vector2(1000, 80), 64, new Color(1f, 0.82f, 0.35f), TextAnchor.MiddleCenter, true);
-        centerSub = UI.Label(box.transform, "CHOIX DES CLASSES", new Vector2(0, -8), new Vector2(1000, 30), 22, Color.white, TextAnchor.MiddleCenter, true);
+        var art = Pix.Box(box.transform, "Art", 0, 0, 413, 133);
+        backdrop.AddCandle(art, 46, 104, 44, Pix.Red);
+        backdrop.AddCandle(art, 367, 104, 44, Pix.Blue);
+        backdrop.AddLogo(art, 206, 40);
+        centerSub = UI.Label(box.transform, "CHOIX DES CLASSES", new Vector2(0, -78), new Vector2(1000, 30), 22, Pix.Ink, TextAnchor.MiddleCenter, true);
         for (int i = 0; i < 4; i++)
-            pips[i] = UI.Img(box.transform, "Pip", Shapes.Circle, Color.gray, new Vector2(-80 + 28 * i, -56), new Vector2(18, 18));
-        centerCount = UI.Label(box.transform, "", new Vector2(112, -56), new Vector2(160, 24), 18, new Color(0.79f, 0.79f, 0.84f), TextAnchor.MiddleLeft);
+            pips[i] = UI.Img(box.transform, "Pip", Shapes.Square, Color.gray, new Vector2(-80 + 28 * i, -136), new Vector2(18, 18));
+        centerCount = UI.Label(box.transform, "", new Vector2(112, -136), new Vector2(160, 24), 18, Pix.Dim, TextAnchor.MiddleLeft);
         center.SetActive(false);
     }
 
@@ -87,6 +83,7 @@ public class GameHUD : MonoBehaviour
         var phase = gm.phase;
         bool roulette = phase == GameManager.Phase.MapRoulette;
         bool on = phase == GameManager.Phase.ModeSelect || phase == GameManager.Phase.Briefing || phase == GameManager.Phase.ClassSelect || phase == GameManager.Phase.MapSelect || roulette;
+        backdrop.Update(on || phase == GameManager.Phase.Title, phase == GameManager.Phase.Title);
         center.SetActive(on);
         if (!on) return;
         if (roulette)
@@ -481,12 +478,7 @@ public class SeatHUD
         switch (phase)
         {
             case GameManager.Phase.Title:
-                big.text = "MELTOUT";
-                big.color = new Color(1f, 0.85f, 0.55f);
-                big.rectTransform.anchoredPosition = new Vector2(0, 150);
-                sub.rectTransform.anchoredPosition = new Vector2(0, 90);
-                sub.text = Mathf.Repeat(Time.time, 1.2f) < 0.8f ? "Appuyez sur un bouton" : "";
-                sub.color = Color.white;
+                // logo et invitation : dessinés par le décor (TitleBackdrop)
                 break;
             case GameManager.Phase.ModeSelect:
                 UpdateModeSelect();
@@ -518,7 +510,7 @@ public class SeatHUD
                 bool won = gm.roundWinner == team;
                 big.text = won ? "MANCHE GAGNÉE !" : "MANCHE PERDUE";
                 big.color = gm.roundWinner != null ? gm.roundWinner.color : Color.white;
-                sub.text = RoundScore() + "  ·  manche suivante…";
+                sub.text = (gm.roundReason != "" ? gm.roundReason + "  ·  " : "") + RoundScore() + "  ·  manche suivante…";
                 sub.color = Color.white;
                 break;
             case GameManager.Phase.GameOver:
@@ -590,9 +582,9 @@ public class SeatHUD
             readyBig.color = slot.team.color;
             readyWait.text = count >= total ? "Tout le monde est prêt !" : $"En attente des autres joueurs…  ({count}/{total} prêts)";
             readyRules.text =
-                $"Éteignez la bougie ennemie : <color=#F0B545>+{S.killPoints:0} point</color> (elle se rallume dans son camp)\n" +
-                $"À {Clock(S.hillAppearAt)}, la zone s'ouvre au centre : restez-y {S.captureTime:0} s sans l'ennemi pour la prendre, puis <color=#F0B545>+{S.pointsPerSecond:0} point par seconde</color>\n" +
-                $"{S.scoreToWin:0} points = manche gagnée  ·  {S.roundsToWin} manches gagnées = victoire";
+                $"Éteignez la bougie ennemie : <color=#F0B545>manche gagnée</color>\n" +
+                $"Ou, à {Clock(S.hillAppearAt)}, prenez la zone au centre (restez-y {S.captureTime:0} s sans l'ennemi) : <color=#F0B545>+{S.pointsPerSecond:0} point par seconde</color>, {S.scoreToWin:0} points = manche gagnée\n" +
+                $"{S.roundsToWin} manches gagnées = victoire";
         }
         selHint.text = me ? "" : $"Gauche / Droite : choisir  ·  <color=#F2F2F5>Milieu : valider</color>";
     }
@@ -779,7 +771,7 @@ public class SeatHUD
         SetBars(null, null, Color.white);
         for (int i = 0; i < 3; i++) SetRow(i, false, MapInfo[choice][i], "", TextDim);
         SetSpecial("RAPPEL", icons[choice], "COMMENT GAGNER",
-            $"Ennemi éteint : +{gm.settings.killPoints:0} point.\nZone au centre, ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} point par seconde une fois prise.\n{gm.settings.scoreToWin:0} points = 1 manche, {gm.settings.roundsToWin} manches = victoire.\n\n<color=#8F98A4>La carte la plus votée est jouée (égalité : tirage au sort).</color>", false);
+            $"Ennemi éteint : manche gagnée.\nOu zone au centre, ouverte à {Clock(gm.settings.hillAppearAt)} : +{gm.settings.pointsPerSecond:0} point par seconde une fois prise, {gm.settings.scoreToWin:0} points = manche gagnée.\n{gm.settings.roundsToWin} manches = victoire.\n\n<color=#8F98A4>La carte la plus votée est jouée (égalité : tirage au sort).</color>", false);
         if (roulette)
         {
             readyPanel.SetActive(false);
@@ -808,7 +800,7 @@ public class SeatHUD
         bool blink = Mathf.Repeat(Time.time, 0.7f) < 0.45f;
         if (!gm.HillOpen)
         {
-            if (gm.roundTime < 8f) SetGoal($"ÉTEIGNEZ LA BOUGIE {TeamAdj(enemy)} : +{S.killPoints:0} POINT", team.color, 0f, team.color);
+            if (gm.roundTime < 8f) SetGoal($"ÉTEIGNEZ LA BOUGIE {TeamAdj(enemy)} POUR GAGNER LA MANCHE", team.color, 0f, team.color);
             else if (gm.HillOpensIn <= 10f) SetGoal($"LA ZONE S'OUVRE AU CENTRE DANS {Mathf.CeilToInt(gm.HillOpensIn)} s : APPROCHEZ-VOUS !", Gold, 1f - gm.HillOpensIn / 10f, Gold);
             return;
         }

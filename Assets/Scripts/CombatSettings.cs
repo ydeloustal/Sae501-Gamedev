@@ -239,15 +239,13 @@ public class CombatSettings
     public float rainMinHp = 1f;
 
     [Header("Manches et zone")]
-    [Tooltip("Points pour avoir éteint la bougie ennemie (elle se rallume après respawnDelay)")]
-    public float killPoints = 1f;
     [Tooltip("La zone apparaît après ce temps de manche (s)")]
     public float hillAppearAt = 60f;
     public float hillRadius = 2.4f;
     [Tooltip("Secondes pour passer du neutre à sa couleur (seul dans la zone)")]
     public float captureTime = 4f;
     public float pointsPerSecond = 1f;
-    [Tooltip("Points pour gagner une manche")]
+    [Tooltip("Points de zone pour gagner une manche (éteindre la bougie ennemie la gagne aussitôt)")]
     public float scoreToWin = 30f;
     [Tooltip("Nombre maximum de manches (3 manches gagnantes = 5 au plus)")]
     public int roundsTotal = 5;

@@ -80,11 +80,11 @@ public class BriefingPanel
         p = pages[2].transform;
         var S = gm.settings;
         var foe = gm.OtherTeam(s.team).color;
-        var a = Card(p, -340, "1", "ÉTEIGNEZ L'ENNEMI", $"Sa bougie s'éteint à 0 PV :\n<color=#F0B545>+{S.killPoints:0} point</color>. Elle se rallume ensuite.");
+        var a = Card(p, -340, "1", "ÉTEIGNEZ L'ENNEMI", $"Sa bougie s'éteint à 0 PV :\n<color=#F0B545>la manche est gagnée</color>.");
         UI.Img(a, "Foe", Shapes.Circle, Color.Lerp(foe, Color.white, 0.25f), new Vector2(0, 34), new Vector2(46, 46));
         killFlame = UI.Img(a, "Flame", Shapes.Circle, new Color(1f, 0.82f, 0.4f), new Vector2(0, 34), new Vector2(19, 19));
         killSmoke = UI.Img(a, "Smoke", Shapes.Glow, new Color(0.8f, 0.8f, 0.85f), new Vector2(0, 50), new Vector2(40, 40));
-        killPlus = UI.Label(a, $"+{S.killPoints:0}", new Vector2(70, 40), new Vector2(80, 40), 32, tc, TextAnchor.MiddleCenter, true);
+        killPlus = UI.Label(a, "MANCHE !", new Vector2(96, 40), new Vector2(130, 40), 24, tc, TextAnchor.MiddleCenter, true);
 
         var b = Card(p, 0, "2", $"PRENEZ LA ZONE, À {Clock(S.hillAppearAt)}", $"Au centre de la carte. Restez dedans\n<color=#F0B545>{S.captureTime:0} s, sans l'ennemi</color> : elle est à vous.");
         zoneFill = UI.Img(b, "ZoneFill", Shapes.Circle, Color.clear, new Vector2(0, 34), new Vector2(96, 96));
@@ -95,12 +95,12 @@ public class BriefingPanel
         UI.Img(b, "BigCandle", Shapes.Circle, new Color(1f, 0.9f, 0.7f), new Vector2(0, 34), new Vector2(20, 20));
         zoneMe = UI.Img(b, "Me", Shapes.Circle, Color.Lerp(tc, Color.white, 0.25f), Vector2.zero, new Vector2(26, 26));
 
-        var c = Card(p, 340, "3", "GARDEZ-LA", $"<color=#F0B545>+{S.pointsPerSecond:0} point par seconde</color>, même si vous\nen sortez, tant que l'ennemi ne la reprend pas.");
+        var c = Card(p, 340, "3", "GARDEZ-LA", $"<color=#F0B545>+{S.pointsPerSecond:0} point par seconde</color>, même si vous\nen sortez. {S.scoreToWin:0} points : manche gagnée.");
         UI.Img(c, "Zone", Shapes.Circle, new Color(tc.r, tc.g, tc.b, 0.4f), new Vector2(0, 34), new Vector2(96, 96));
         UI.Img(c, "ZoneRing", Shapes.Ring, tc, new Vector2(0, 34), new Vector2(100, 100));
         zonePlus = UI.Label(c, "+1", new Vector2(0, 34), new Vector2(120, 50), 36, Color.white, TextAnchor.MiddleCenter, true);
         UI.Drop(zonePlus, Color.black);
-        UI.Label(p, $"{S.scoreToWin:0} points = 1 manche  ·  {S.roundsToWin} manches = victoire  ·  votre bougie fond : ramassez la cire blanche pour vous soigner",
+        UI.Label(p, $"Ennemi éteint ou {S.scoreToWin:0} points de zone = 1 manche  ·  {S.roundsToWin} manches = victoire  ·  votre bougie fond : ramassez la cire blanche pour vous soigner",
                  new Vector2(0, -108), new Vector2(1000, 24), 17, Color.white, TextAnchor.MiddleCenter);
 
         // ----- Terminé -----
@@ -232,7 +232,7 @@ public class BriefingPanel
         killSmoke.color = new Color(0.8f, 0.8f, 0.85f, dead ? 0.5f * (1f - Mathf.Clamp01((t - 1f) / 1f)) : 0f);
         killSmoke.rectTransform.anchoredPosition = new Vector2(0, 40 + Mathf.Clamp01(t - 1f) * 30f);
         killPlus.color = new Color(tc.r, tc.g, tc.b, dead ? 1f - Mathf.Clamp01((t - 2.2f) / 0.8f) : 0f);
-        killPlus.rectTransform.anchoredPosition = new Vector2(70, 34 + Mathf.Clamp01(t - 1f) * 18f);
+        killPlus.rectTransform.anchoredPosition = new Vector2(96, 34 + Mathf.Clamp01(t - 1f) * 18f);
 
         float enter = Mathf.Clamp01(t / 0.6f), k = Mathf.Clamp01((t - 0.7f) / 1.6f);
         zoneMe.rectTransform.anchoredPosition = new Vector2(Mathf.Lerp(-115f, -30f, enter), 34);
