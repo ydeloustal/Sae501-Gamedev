@@ -109,7 +109,7 @@ public static class Shapes
             cols[y * px + x] = new Color32(255, 255, 255, a);
         }
         tex.SetPixels32(cols);
-        tex.Apply(false, true);
+        tex.Apply(false, false);   // reste lisible : Pix.Pixelate en tire la version pixel art du HUD
         var s = UnityEngine.Sprite.Create(tex, new Rect(0, 0, px, px), new Vector2(0.5f, 0.5f), px, 0, SpriteMeshType.FullRect);
         s.name = name;
         return s;
