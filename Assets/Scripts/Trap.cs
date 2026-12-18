@@ -70,6 +70,7 @@ public class Trap : MonoBehaviour
             nextHit[c] = Time.time + S.trapHitCooldown;
             if (c.Immune) continue;
             c.Damage(S.trapDamage);
+            GameAudio.Play("scie");
             c.Flash();
             Vector2 away = c.Pos - p;
             c.Knock((away.sqrMagnitude > 0.001f ? away.normalized : Vector2.up) * 5f);

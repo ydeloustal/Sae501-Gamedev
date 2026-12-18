@@ -58,7 +58,7 @@ public class WaxBlob : MonoBehaviour
         var c = other.GetComponent<Candle>();
         if (c == null || !c.Targetable) return;
         if (c == owner && Time.time < ownerPickupAt) return;
-        if (c.IsFull) return;
+        if (c.IsFull || c.combat.WarriorCharging) return;
         GameManager.I.OnWaxPicked(this, c);
         Destroy(gameObject);
     }

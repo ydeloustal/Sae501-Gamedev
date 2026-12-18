@@ -346,6 +346,11 @@ public class Maze : MonoBehaviour
         solid[a.x, a.y] = solid[b.x, b.y] = false;
         floorTiles.Add(TileCenter(a.x, a.y));
         floorTiles.Add(TileCenter(b.x, b.y));
+        if (kind != MapKind.Maze) return;
+        breakableCores.Remove(a);
+        ConceptLighting.RefreshAO(this, a, b);
+        BakedWalls.RefreshNear((TileCenter(a.x, a.y) + TileCenter(b.x, b.y)) * 0.5f);
+        WallGlow.RefreshNear((TileCenter(a.x, a.y) + TileCenter(b.x, b.y)) * 0.5f, 6f);
     }
 
     // =====================================================================
@@ -383,17 +388,17 @@ public class Maze : MonoBehaviour
             var sr = Shapes.Sprite(transform, "Wall", Shapes.Square, Color.clear, 0, true, center);
             sr.transform.localScale = new Vector3(w * ts, h * ts, 1);
             sr.gameObject.AddComponent<BoxCollider2D>();
-            if (s.shadows) AddShadow(sr.gameObject);
+            if (kind == MapKind.Forest) AddShadow(sr.gameObject);
             if (kind == MapKind.Forest)
                 MapArt.Tiled(transform, "Hedge", F + "exterieur_lisiere", 1, center, new Vector2(w * ts, h * ts));
         }
-        if (kind == MapKind.Maze) { BuildWallTiles(F); BuildWallOverlay(rng); }
+        if (kind == MapKind.Maze) { BuildWallTiles(F); BuildWallOverlay(rng); BuildWallCores(); }
 
         foreach (var (a, b) in breakableSegments)
         {
             var go = new GameObject("BreakableWall");
             go.transform.SetParent(transform, false);
-            go.AddComponent<BreakableWall>().Init(this, a, b, s.breakableWallHp, s.shadows);
+            go.AddComponent<BreakableWall>().Init(this, a, b, s.breakableWallHp);
         }
 
         if (kind == MapKind.Forest) PlantTrees(s, rng);
@@ -544,7 +549,7 @@ public class Maze : MonoBehaviour
                 var sr = MapArt.Place(transform, "Decor", F + (warm ? right[v] : left[v]), -15, q, size);
                 if (lamp)
                     ConceptLighting.Setup(sr.gameObject.AddComponent<UnityEngine.Rendering.Universal.Light2D>(),
-                        ConceptLighting.Hex(warm ? "#ff4b00" : "#58d8ff"), 0.12f, 26f, 9f);
+                        ConceptLighting.Hex(warm ? "#ff4b00" : "#58d8ff"), 0.12f, 26f / ConceptLighting.Spread, 9f, false);   // lueur collée au mur : trop courte pour le traverser, pas d'ombre à calculer
             }
         }
     }
@@ -611,12 +616,71 @@ public class Maze : MonoBehaviour
         MapArt.Banded(Shapes.Sprite(transform, "WallOverlay", sp, Color.white, 1, true, origin));
     }
 
+    /// <summary>
+    /// Ombres des murs du labyrinthe : une barre fine dans l'axe de chaque alignement de tuiles, en continu d'un croisement à l'autre.
+    /// La lumière éclaire la moitié du mur tournée vers elle et s'arrête à l'axe : rien ne passe de l'autre côté, sans coupure nette
+    /// sur le dessus des murs (ce que donnaient les grands rectangles, éclairés ou non d'un bloc).
+    /// </summary>
+    void BuildWallCores()
+    {
+        for (int axis = 0; axis < 2; axis++)
+        {
+            int n = axis == 0 ? W : H, rowsN = axis == 0 ? H : W;
+            bool Wall(int i, int r) => axis == 0 ? WallTile(i, r) : WallTile(r, i);
+            bool Solid(int i, int r) => i >= 0 && i < n && (axis == 0 ? solid[i, r] : solid[r, i]);
+            for (int r = 0; r < rowsN; r++)
+            for (int i = 0; i < n; i++)
+            {
+                if (!Wall(i, r)) continue;
+                int e = i;
+                while (Wall(e + 1, r)) e++;
+                bool before = Solid(i - 1, r), after = Solid(e + 1, r);   // mur destructible au bout : la barre va jusqu'à lui
+                bool side = r > 0 && Wall(i, r - 1) || r < rowsN - 1 && Wall(i, r + 1);
+                if (e > i || before || after || !side)
+                {
+                    float a = i - (before ? 0.5f : CoreHalf), b = e + (after ? 0.5f : CoreHalf);
+                    Vector2 c = axis == 0 ? TileCenter((a + b) * 0.5f, r) : TileCenter(r, (a + b) * 0.5f);
+                    float len = (b - a) * ts, th = CoreHalf * 2f * ts;
+                    var size = axis == 0 ? new Vector2(len, th) : new Vector2(th, len);
+                    wallCores.Add(new Rect(c - size * 0.5f, size));
+                    AddCore(transform, c, size);
+                }
+                i = e;
+            }
+        }
+    }
+
+    public const float CoreHalf = 0.12f;
+    readonly List<Rect> wallCores = new();
+    readonly Dictionary<Vector2Int, Rect> breakableCores = new();
+
+    /// <summary>Axes de tous les murs encore debout (ce qui arrête la lumière).</summary>
+    public List<Rect> WallCores
+    {
+        get
+        {
+            var l = new List<Rect>(wallCores);
+            l.AddRange(breakableCores.Values);
+            return l;
+        }
+    }
+
+    public void RegisterBreakableCore(Vector2Int tile, Vector2 center, Vector2 size) => breakableCores[tile] = new Rect(center - size * 0.5f, size);
+
+
+    public static void AddCore(Transform parent, Vector2 localPos, Vector2 size)
+    {
+        var sr = Shapes.Sprite(parent, "WallCore", Shapes.Square, Color.clear, 0, true, localPos);
+        sr.transform.localScale = new Vector3(size.x, size.y, 1f);
+        AddShadow(sr.gameObject, true);
+    }
+
     bool IsMergeable(int x, int y, bool[,] used) => solid[x, y] && !breakable[x, y] && !used[x, y];
 
-    public static void AddShadow(GameObject go)
+    public static void AddShadow(GameObject go, bool self = false)
     {
         var sc = go.AddComponent<ShadowCaster2D>();
-        sc.castingOption = ShadowCaster2D.ShadowCastingOptions.CastShadow;
+        sc.castingOption = self ? ShadowCaster2D.ShadowCastingOptions.CastAndSelfShadow : ShadowCaster2D.ShadowCastingOptions.CastShadow;
     }
 
     // ---------- Forêt ----------
@@ -665,14 +729,23 @@ public class Maze : MonoBehaviour
         return true;
     }
 
-    /// <summary>Coin de cellule contre deux murs (labyrinthe) : joli emplacement pour une bougie de décor.</summary>
-    public bool CornerSpot(System.Random rng, out Vector2 p)
+    /// <summary>Emplacements de torche du camp gauche : sol contre un ou deux murs de pierre (pas un mur destructible : la torche resterait en l'air).</summary>
+    public IEnumerable<Vector2> WallSpots()
     {
-        int cx = rng.Next(0, Half), cy = rng.Next(0, rows);
-        int ix = rng.Next(0, 2), iy = rng.Next(0, 2);
-        int tx = 3 * cx + 1 + ix, ty = 3 * cy + 1 + iy;
-        int wx = ix == 0 ? tx - 1 : tx + 1, wy = iy == 0 ? ty - 1 : ty + 1;
-        p = TileCenter(tx, ty) + new Vector2(ix == 0 ? -0.3f : 0.3f, iy == 0 ? -0.3f : 0.3f);
-        return solid[wx, ty] && solid[tx, wy];
+        for (int x = 1; x <= W / 2; x++)
+        for (int y = 1; y < H - 1; y++)
+        {
+            if (solid[x, y]) continue;
+            int dx = WallTile(x - 1, y) ? -1 : WallTile(x + 1, y) ? 1 : 0, dy = WallTile(x, y - 1) ? -1 : WallTile(x, y + 1) ? 1 : 0;
+            if (dx == 0 && dy == 0) continue;
+            yield return TileCenter(x, y) + new Vector2(dx, dy) * 0.3f;
+        }
+    }
+
+    /// <summary>Y a-t-il un mur (encore debout) à cette position ?</summary>
+    public bool SolidAt(Vector2 p)
+    {
+        var t = TileOf(p);
+        return t.x >= 0 && t.y >= 0 && t.x < W && t.y < H && solid[t.x, t.y];
     }
 }

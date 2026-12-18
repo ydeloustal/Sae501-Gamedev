@@ -123,7 +123,8 @@ public class CombatSettings
     public float gustTime = 0.25f;
     public float gustCooldown = 3f;
     public AttackDef wind = new AttackDef("Rafale de vent", 0, 0.10f, 0.12f, 0.40f, new Vector2(1.3f, 2.2f), 1.35f, 13);
-    public float boltRange = 14f;
+    [Tooltip("Portée de la Foudre : 0 = sans limite (jusqu'au premier mur, arbre ou ennemi)")]
+    public float boltRange = 0f;
     public float boltStun = 3f;
     [Tooltip("Charge de la Foudre : la visée est affichée et la rotation ralentie")]
     public float boltWindup = 0.5f;
@@ -197,19 +198,27 @@ public class CombatSettings
     public int teleporterPairs = 3;
     public float teleportCooldown = 1f;
     [Tooltip("Torches murales par camp (lumière du concept : #ff8a3a, puissance 1,45, rayon 78 px d'art)")]
-    public int mazeTorchesPerSide = 6;
+    public int mazeTorchesPerSide = 9;
+    [Tooltip("Petits groupes de bougies posés au sol du labyrinthe, par camp")]
+    public int mazeCandlesPerSide = 3;
 
     [Header("Ambiance lumineuse (rendu des concepts V2)")]
     [Tooltip("Lumière ambiante en jeu : #b9ab98 × 0,4 dans le concept (atténuée près des murs par l'occlusion ambiante)")]
     [Range(0, 1)] public float conceptAmbient = 0.4f;
     [Tooltip("Exposition du rendu (couleur = albédo × lumière × exposition, puis courbe de tons) : 1,45 dans le concept")]
     public float conceptExposure = 1.45f;
+    [Tooltip("Propagation des lumières du décor, des bougies et de la zone : multiplie leur rayon (1 = concept)")]
+    [Range(0.5f, 2.5f)] public float lightSpread = 2f;
+    [Tooltip("Puissance des lumières du décor, des bougies et de la zone (1 = concept)")]
+    [Range(0.5f, 2f)] public float lightPower = 1.25f;
     [Tooltip("Force des halos additifs autour des flammes, portails et zone (0 = aucun)")]
-    [Range(0, 2)] public float glowStrength = 1f;
+    [Range(0, 2)] public float glowStrength = 1.15f;
     [Tooltip("Assombrissement des bords (1 = vignette du concept : 0,45 × (r / 0,8)³)")]
     [Range(0, 1)] public float vignetteStrength = 1f;
     [Tooltip("Particules d'ambiance qui flottent (lucioles, poussière, braises)")]
     public int ambientMotes = 36;
+    [Tooltip("Opacité de la fumée derrière une bougie qui avance (0 = aucune)")]
+    [Range(0, 1)] public float moveSmoke = 0.6f;
 
     [Header("Forêt")]
     public int treesPerSide = 9;
@@ -240,13 +249,31 @@ public class CombatSettings
     public float pointsPerSecond = 1f;
     [Tooltip("Points pour gagner une manche")]
     public float scoreToWin = 30f;
-    public int roundsTotal = 3;
+    [Tooltip("Nombre maximum de manches (3 manches gagnantes = 5 au plus)")]
+    public int roundsTotal = 5;
     [Tooltip("Manches à gagner pour remporter la partie")]
-    public int roundsToWin = 2;
+    public int roundsToWin = 3;
     public float respawnDelay = 4f;
+
+    [Header("Adversaire IA (mode 2 joueurs)")]
+    [Tooltip("Temps de réaction avant de se défendre (s)")]
+    public float aiReaction = 0.22f;
+    [Tooltip("Chance de bloquer ou contrer une attaque")]
+    [Range(0, 1)] public float aiDefend = 0.4f;
+    [Tooltip("Erreur de visée maximale (°)")]
+    public float aiAimError = 11f;
+    [Tooltip("Pause moyenne entre deux actions (s) : plus grand = plus facile")]
+    public float aiAttackPause = 0.55f;
+
+    [Header("Son")]
+    [Range(0, 1)] public float musicVolume = 0.45f;
+    [Range(0, 1)] public float ambienceVolume = 0.4f;
+    [Range(0, 1)] public float sfxVolume = 0.7f;
 
     [Header("Partie")]
     public float countdown = 3f;
+    [Tooltip("Temps ajouté au décompte de la première manche, pour lire son rôle (s)")]
+    public float firstCountdownExtra = 3f;
     [Tooltip("Écran de fin de manche (s)")]
     public float roundOverTime = 3.5f;
     public float gameOverLock = 3f;

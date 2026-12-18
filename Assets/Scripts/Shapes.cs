@@ -52,12 +52,19 @@ public static class Shapes
         Triangle = Make("triangle", 64, p => Fill(Tri(p, new Vector2(0, 0.95f), new Vector2(-0.82f, -0.7f), new Vector2(0.82f, -0.7f)), 64));
         Arc = Make("arc", 64, p => p.y < -0.05f ? 0f : Fill(Mathf.Abs(p.magnitude - 0.85f) - 0.13f, 64));
         Glow = Make("glow", 64, p => { float r = Mathf.Clamp01(1f - p.magnitude); return r * r; });
-        Halo = Make("halo", 128, p => { float d = p.magnitude, r = Mathf.Clamp01(1f - d); return r * r * 0.7f + Mathf.Exp(-d * d * 12f) * 0.3f; });
+        Halo = Make("halo", 128, p => HaloAlpha(p.magnitude));
         // vignette du concept : 0,45 × (hypot(1,25·x, y) / 0,8)³ sur le cadre (le sprite couvre deux fois le cadre)
         Vignette = Make("vignette", 128, p => { float r = Mathf.Sqrt(p.x * 1.25f * p.x * 1.25f + p.y * p.y) / 0.8f; return 0.45f * r * r * r; });
         Rounded = MakeRounded();
 
         BuildIcons();
+    }
+
+    /// <summary>Profil du halo : d = distance au centre (1 = bord du sprite).</summary>
+    public static float HaloAlpha(float d)
+    {
+        float r = Mathf.Clamp01(1f - d);
+        return r * r * 0.7f + Mathf.Exp(-d * d * 12f) * 0.3f;
     }
 
     public static Sprite Icon(string name) => icons.TryGetValue(name, out var s) ? s : Square;
