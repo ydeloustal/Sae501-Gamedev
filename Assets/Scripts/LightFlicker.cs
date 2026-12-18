@@ -67,7 +67,8 @@ public class LightFlicker : MonoBehaviour
         if (lamp != null)
         {
             lamp.intensity = baseIntensity * Value;
-            lamp.pointLightOuterRadius = baseRadius * (1f + (Value - 1f) * 0.45f);
+            // avec un masque de murs (BakedWalls), le rayon reste fixe : sinon les ombres bougeraient avec la flamme
+            if (lamp.lightCookieSprite == null) lamp.pointLightOuterRadius = baseRadius * (1f + (Value - 1f) * 0.45f);
         }
         float s = 1f + (Value - 1f) * 0.35f;
         for (int i = 0; i < halos.Length; i++)

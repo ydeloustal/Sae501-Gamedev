@@ -16,7 +16,7 @@ public class BreakableWall : MonoBehaviour
 
     static string Tex(float f) => "Labyrinthe/mur_cire_destructible_" + (f >= 0.99f ? "1_intact" : f > 0.34f ? "2_abime" : "3_presque_detruit");
 
-    public void Init(Maze m, Vector2Int tileA, Vector2Int tileB, int hits, bool shadows)
+    public void Init(Maze m, Vector2Int tileA, Vector2Int tileB, int hits)
     {
         maze = m;
         a = tileA;
@@ -27,6 +27,15 @@ public class BreakableWall : MonoBehaviour
         basePos = transform.localPosition;
         bool horizontal = a.y == b.y;
         Vector2 size = horizontal ? new Vector2(2 * m.ts, m.ts) : new Vector2(m.ts, 2 * m.ts);
+
+        // Sol abîmé sous le mur et autour de son pied (cire coulée, gravats, dalles brisées) : annonce qu'il est fragile, et reste visible une fois détruit
+        int variant = 1 + Mathf.Abs((Mathf.Min(a.x, m.W - 1 - a.x) * 7 + a.y * 13) % 3);   // même variante pour le mur symétrique
+        var ground = MapArt.Get("Labyrinthe/sol_cire_gravats_" + variant);
+        if (ground != null)
+        {
+            var g = MapArt.Banded(Shapes.Sprite(m.transform, "BreakableGround", ground, Color.white, -18, true, transform.localPosition));
+            if (!horizontal) g.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+        }
 
         // Texture de cire (32 × 32 px d'art) aplatie sur le segment de 2 × 1 tuiles, couchée le long du mur
         body = Shapes.Sprite(transform, "Body", Shapes.Square, Color.white, 0, true);
@@ -56,7 +65,11 @@ public class BreakableWall : MonoBehaviour
 
         var col = gameObject.AddComponent<BoxCollider2D>();
         col.size = size;
-        if (shadows) Maze.AddShadow(body.gameObject);
+        // ombre portée par l'axe du mur, raccordée aux murs voisins (voir Maze.BuildWallCores)
+        float core = Maze.CoreHalf * 2f * m.ts;
+        var coreSize = horizontal ? new Vector2(size.x, core) : new Vector2(core, size.y);
+        Maze.AddCore(transform, default, coreSize);
+        m.RegisterBreakableCore(a, basePos, coreSize);
         Refresh();
     }
 
@@ -65,8 +78,9 @@ public class BreakableWall : MonoBehaviour
         if (hp <= 0) return;
         hp -= damage;
         shake = 0.18f;
+        Chips(8, 3f);
         if (hp <= 0) Break();
-        else Refresh();
+        else { Refresh(); GameAudio.Play("mur_touche"); }
     }
 
     /// <summary>Démolition instantanée (dash du Tank). Retourne vrai si le mur était encore debout.</summary>
@@ -96,8 +110,12 @@ public class BreakableWall : MonoBehaviour
     {
         GetComponent<Collider2D>().enabled = false;   // libère le passage tout de suite (Destroy n'agit qu'en fin de frame)
         maze.OpenTiles(a, b);
+        GameAudio.Play("mur_detruit");
         var gm = GameManager.I;
         gm.Popup(transform.position, "MUR DÉTRUIT", new Color(0.9f, 0.75f, 0.55f), 1.1f);
+        Chips(26, 6f);
+        for (int i = 0; i < 7; i++)
+            Fx.Smoke(RandomPoint(), Random.insideUnitCircle * 1.1f, Random.Range(0.7f, 1.2f), 0.7f, 1.8f, new Color(0.7f, 0.6f, 0.5f, 0.5f), 15);
         // débris
         for (int i = 0; i < 6; i++)
         {
@@ -106,6 +124,22 @@ public class BreakableWall : MonoBehaviour
             d.transform.localRotation = Quaternion.Euler(0, 0, Random.Range(0f, 90f));
         }
         Destroy(gameObject);
+    }
+
+    Vector2 RandomPoint()
+    {
+        bool h = a.y == b.y;
+        return (Vector2)basePos + new Vector2(Random.Range(-1f, 1f) * (h ? 1f : 0.5f), Random.Range(-1f, 1f) * (h ? 0.5f : 1f)) * maze.ts;
+    }
+
+    /// <summary>Éclats de cire chaude arrachés au mur.</summary>
+    void Chips(int count, float speed)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            Vector2 p = RandomPoint(), d = p - (Vector2)basePos;
+            Fx.Spark(p, (d.normalized + Random.insideUnitCircle * 0.6f) * speed * Random.Range(0.4f, 1f), Random.Range(0.3f, 0.6f), Random.Range(0.15f, 0.34f), new Color(1f, 0.6f, 0.25f), 16, 4f);
+        }
     }
 
     void Update()

@@ -57,6 +57,25 @@ public class CandleCombat : MonoBehaviour
     /// <summary>Progression de la charge (0 → 1), 0 si on ne charge pas.</summary>
     public float ChargeFrac => chargeHeld ? Mathf.Clamp01(chargeTime / ChargeMax) : 0f;
     public bool Charged => chargeHeld && chargeTime >= ChargeMax;
+    float chargedAt = -9f, chargeSparkTimer;
+    bool wasCharged;
+    /// <summary>Clignotement (0 → 1) du personnage quand l'attaque chargée est prête : éclat net au moment où elle le devient, puis 3 battements par seconde.</summary>
+    public float ChargeBlink
+    {
+        get
+        {
+            if (!Charged || c.dead) return 0f;
+            float t = Time.time - chargedAt;
+            return 0.5f + 0.5f * Mathf.Cos(t * Mathf.PI * 2f * 3f);
+        }
+    }
+
+    /// <summary>Attaque chargée du Guerrier en préparation ou en cours : ni bouclier, ni soin (la cire au sol n'est pas ramassée).</summary>
+    public bool WarriorCharging => Class == FighterClass.Guerrier && (ChargeFrac > 0.08f || (atk != null && atkKind == AttackKind.Spin));
+
+    /// <summary>Portée de la Foudre ; 0 dans les réglages = sans limite (plus long que la carte).</summary>
+    static float BoltRange => S.boltRange > 0f ? S.boltRange : 200f;
+
     /// <summary>Charge de la Foudre en cours (visée affichée, rotation ralentie).</summary>
     public bool BoltCharging => atk != null && atkKind == AttackKind.Bolt && phase == 0;
 
@@ -144,7 +163,7 @@ public class CandleCombat : MonoBehaviour
         switch (Class)
         {
             case FighterClass.Guerrier:
-                blocking = s.Held(1) && !Attacking;
+                blocking = s.Held(1) && !Attacking && !chargeHeld;   // pas de bouclier pendant la charge
                 break;
             case FighterClass.Mage:
                 blocking = false;
@@ -158,7 +177,8 @@ public class CandleCombat : MonoBehaviour
         UpdateVisuals();
     }
 
-    void Refused() => GameManager.I.Popup(c.Pos, "RECHARGE…", new Color(0.6f, 0.6f, 0.6f), 0.7f);
+    /// <summary>Action impossible : le joueur Attaque voit pourquoi sur son panneau.</summary>
+    void Refused(float seconds) => GameManager.I.Tell(c.team.fighterSlot, $"RECHARGE : ENCORE {Mathf.CeilToInt(seconds)} s");
 
     // ---------- Actions ----------
 
@@ -209,7 +229,7 @@ public class CandleCombat : MonoBehaviour
     void Push()
     {
         if (Attacking) return;
-        if (pushCd > 0f) { Refused(); return; }
+        if (pushCd > 0f) { Refused(pushCd); return; }
         pushCd = PushMax;
         var def = Class switch { FighterClass.Guerrier => S.kick, FighterClass.Mage => S.wind, _ => S.lowBlow };
         StartAttack(def, AttackKind.Push, 0f, 1f);
@@ -217,17 +237,21 @@ public class CandleCombat : MonoBehaviour
 
     void Gust()
     {
-        if (utilCd > 0f) { Refused(); return; }
+        if (utilCd > 0f) { Refused(utilCd); return; }
         utilCd = S.gustCooldown;
+        GameAudio.Play("vent");
         InterruptAttack();
         c.SelfKnock(-c.Dir * S.gustSpeed, S.gustTime);
+        for (int i = 0; i < 8; i++)
+            Fx.Smoke(c.Pos + c.Dir * 0.3f, (Vector2)(Quaternion.Euler(0, 0, Random.Range(-40f, 40f)) * c.Dir) * Random.Range(2f, 5f), 0.5f, 0.3f, 0.9f, new Color(0.85f, 0.92f, 1f, 0.35f));
         GameManager.I.Popup(c.Pos, "BOURRASQUE", new Color(0.8f, 0.9f, 1f), 0.8f);
     }
 
     void Parry()
     {
-        if (utilCd > 0f) { Refused(); return; }
+        if (utilCd > 0f) { Refused(utilCd); return; }
         utilCd = S.parryCooldown + S.parryWindow;
+        GameAudio.Play("dague", 0.6f, 0.05f, 0.7f);
         InterruptAttack();
         parryTimer = S.parryWindow;
     }
@@ -253,13 +277,14 @@ public class CandleCombat : MonoBehaviour
         chargeHeld = false;
         chargeTime = 0f;
         s.Lock();
-        if (specialCd > 0f) { Refused(); return; }
+        if (specialCd > 0f) { Refused(specialCd); return; }
         InterruptAttack();
         var gm = GameManager.I;
         switch (Class)
         {
             case FighterClass.Guerrier:
                 boostTimer = S.warBoostTime;
+                GameAudio.Play("rage");
                 gm.Popup(c.Pos, "RAGE !", new Color(1f, 0.45f, 0.2f), 1.3f);
                 break;
             case FighterClass.Mage:
@@ -290,6 +315,15 @@ public class CandleCombat : MonoBehaviour
         obstacleDone = false;
         leapStarted = false;
         blocking = false;
+        switch (kind)
+        {
+            case AttackKind.Hit: GameAudio.Play(Class == FighterClass.Assassin ? "dague" : "hache", 0.8f); break;
+            case AttackKind.Push: GameAudio.Play(Class == FighterClass.Mage ? "vent" : "poussee", 0.8f); break;
+            case AttackKind.Spin: GameAudio.Play("tourbillon"); break;
+            case AttackKind.Leap: GameAudio.Play("bond"); break;
+            case AttackKind.Bolt: GameAudio.Play("foudre_visee"); break;
+            case AttackKind.Mark: GameAudio.Play("dague", 1f, 0.05f, 0.8f); break;
+        }
     }
 
     void UpdateAttack(float dt)
@@ -316,7 +350,11 @@ public class CandleCombat : MonoBehaviour
         {
             case AttackKind.Fireball:
                 hitDone = true;
-                Fireball.Spawn(c, c.Pos + c.Dir * (S.radius + atkRadius), c.Dir, atkDamage, atkRadius);
+                Vector2 muzzle = c.Pos + c.Dir * (S.radius + atkRadius);
+                Fireball.Spawn(c, muzzle, c.Dir, atkDamage, atkRadius);
+                GameAudio.Play(atkRadius > S.fireballRadius ? "grosse_boule_feu" : "boule_feu");
+                // départ de flamme
+                Fx.Burst(muzzle, new Color(1f, 0.6f, 0.2f), atkRadius > S.fireballRadius ? 14 : 7, 5f, 0.3f, 0.3f, c.Dir);
                 return;
             case AttackKind.Bolt:
                 hitDone = true;
@@ -373,7 +411,7 @@ public class CandleCombat : MonoBehaviour
         if (!enemy.Targetable) return;
         if ((enemy.Pos - c.Pos).magnitude > S.warSpinRadius + S.radius) return;
         hitDone = true;
-        enemy.ReceiveAttack(c, AttackKind.Hit, atkDamage * atkMult, atk.knockback, c.Pos, true);
+        enemy.ReceiveAttack(c, AttackKind.Spin, atkDamage * atkMult, atk.knockback, c.Pos, true);
     }
 
     /// <summary>Bond de l'Assassin (appelé à chaque pas physique) : le premier contact avec l'ennemi lui retire des PV et arrête le bond.</summary>
@@ -421,6 +459,7 @@ public class CandleCombat : MonoBehaviour
         if (atkKind == AttackKind.Mark)
         {
             enemy.ApplyMark(c);
+            GameAudio.Play("marque");
             GameManager.I.Popup(enemy.Pos + Vector2.up * 0.5f, "MARQUÉ !", new Color(0.65f, 1f, 0.5f), 1.3f);
         }
     }
@@ -428,14 +467,14 @@ public class CandleCombat : MonoBehaviour
     /// <summary>Point d'arrivée de la Foudre dans la direction actuelle (premier obstacle ou ennemi).</summary>
     Vector2 BoltEnd(Vector2 origin, Vector2 dir)
     {
-        foreach (var h in Physics2D.RaycastAll(origin, dir, S.boltRange))
+        foreach (var h in Physics2D.RaycastAll(origin, dir, BoltRange))
         {
             if (h.collider.isTrigger || h.collider == c.col) continue;
             var cand = h.collider.GetComponent<Candle>();
             if (cand != null && cand.team == c.team) continue;
             return h.point;
         }
-        return origin + dir * S.boltRange;
+        return origin + dir * BoltRange;
     }
 
     /// <summary>Remet tout à zéro pour une nouvelle manche.</summary>
@@ -450,20 +489,21 @@ public class CandleCombat : MonoBehaviour
     {
         Vector2 dir = c.Dir;
         Vector2 origin = c.Pos + dir * (S.radius + 0.05f);
-        Vector2 end = origin + dir * S.boltRange;
+        Vector2 end = origin + dir * BoltRange;
         var enemy = GameManager.I.OtherTeam(c.team).candle;
-        foreach (var h in Physics2D.RaycastAll(origin, dir, S.boltRange))
+        foreach (var h in Physics2D.RaycastAll(origin, dir, BoltRange))
         {
             if (h.collider.isTrigger || h.collider == c.col) continue;
             end = h.point;
             var cand = h.collider.GetComponent<Candle>();
             if (cand == enemy) { enemy.ReceiveAttack(c, AttackKind.Bolt, 0f, 0f, c.Pos, false); break; }
             if (cand != null) continue;
-            h.collider.GetComponentInParent<Tree>()?.Ignite();
+            h.collider.GetComponentInParent<ForestTree>()?.Ignite();
             h.collider.GetComponent<BreakableWall>()?.Hit(1);
             break;
         }
         BoltFx.Spawn(origin, end, new Color(1f, 0.95f, 0.45f));
+        GameAudio.Play("foudre");
     }
 
     /// <summary>Annule tout (étourdi, mort…).</summary>
@@ -504,14 +544,40 @@ public class CandleCombat : MonoBehaviour
             bool full = cf >= 1f;
             float pulse = full ? 1f + 0.12f * Mathf.Sin(Time.time * 20f) : 1f;
             chargeFx.transform.localScale = Vector3.one * Mathf.Lerp(1.9f, 1.05f, cf) * pulse;
-            chargeFx.color = full ? Color.Lerp(accent, Color.white, 0.5f) : new Color(accent.r, accent.g, accent.b, 0.25f + 0.6f * cf);
+            chargeFx.color = full ? Color.Lerp(accent, Color.white, 0.3f + 0.6f * ChargeBlink) : new Color(accent.r, accent.g, accent.b, 0.25f + 0.6f * cf);
+            // pendant la charge : étincelles aspirées vers le personnage
+            chargeSparkTimer -= Time.deltaTime;
+            if (!full && chargeSparkTimer <= 0f)
+            {
+                chargeSparkTimer = Mathf.Lerp(0.12f, 0.04f, cf);
+                float a = Random.value * Mathf.PI * 2f;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                Fx.Spark(c.Pos + d * 1.05f, -d * 2.6f + c.rb.linearVelocity, 0.32f, 0.22f, accent, 16, 0f);
+            }
         }
+        if (Charged && !wasCharged && !c.dead)
+        {
+            // charge pleine : éclat unique, puis clignotement (ChargeBlink)
+            chargedAt = Time.time;
+            GameAudio.Play("charge_prete");
+            var accent = Color.Lerp(Classes.Fighter(Class).accent, Color.white, 0.35f);
+            Fx.Ring(c.Pos, 0.7f, 2f, 0.3f, accent);
+            Fx.Burst(c.Pos, accent, 10, 4f, 0.25f, 0.35f);
+        }
+        wasCharged = Charged;
         spinFx.enabled = atk != null && atkKind == AttackKind.Spin && phase < 2;
         if (spinFx.enabled)
         {
             spinFx.transform.localScale = Vector3.one * S.warSpinRadius * 2f * (phase == 0 ? 0.6f : 1f);
             spinFx.transform.localRotation = Quaternion.Euler(0, 0, -Time.time * 720f);
             var sc = spinFx.color; sc.a = phase == 0 ? 0.35f : 0.9f; spinFx.color = sc;
+            if (phase == 1)
+            {
+                // braises arrachées par le tourbillon, dans le sens de la rotation
+                float a = Random.value * Mathf.PI * 2f;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                Fx.Spark(c.Pos + d * S.warSpinRadius * 0.85f, new Vector2(d.y, -d.x) * 5f + d * 1.5f, 0.35f, 0.3f, new Color(1f, 0.6f, 0.25f));
+            }
         }
 
         hitbox.enabled = melee && phase < 2;

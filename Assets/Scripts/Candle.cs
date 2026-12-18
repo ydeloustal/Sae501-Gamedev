@@ -124,7 +124,7 @@ public class Candle : MonoBehaviour
 
         // Lumière du personnage (concept) : flamme froide #62bcff côté bleu, chaude #ffb060 côté rouge ; puissance 1,7, rayon 80 px, hauteur 20 px
         lamp = gameObject.AddComponent<Light2D>();
-        ConceptLighting.Setup(lamp, ConceptLighting.Hex(t.index == 0 ? "#62bcff" : "#ffb060"), S.candleLightIntensity, S.lightBaseRadius / ConceptLighting.ArtPx, 20f, S.shadows);
+        ConceptLighting.Setup(lamp, ConceptLighting.Hex(t.index == 0 ? "#62bcff" : "#ffb060"), S.candleLightIntensity, S.lightBaseRadius / ConceptLighting.ArtPx, 20f);
         // Forêt : halo crème autour du personnage (concept : #fff3dc, 0,9, rayon 46 px, hauteur 22 px)
         if (GameManager.I.mapKind == MapKind.Forest)
         {
@@ -138,8 +138,6 @@ public class Candle : MonoBehaviour
         combat = gameObject.AddComponent<CandleCombat>();
         combat.Init(this);
     }
-
-    public void SetShadows(bool on) => lamp.shadowsEnabled = on;
 
     void Update()
     {
@@ -157,7 +155,7 @@ public class Candle : MonoBehaviour
             if (dead)
             {
                 respawnTimer -= dt;
-                if (respawnTimer <= 0f) Respawn(GameManager.I.RespawnPoint(team));
+                if (respawnTimer <= 0f) { Respawn(GameManager.I.RespawnPoint(team)); GameAudio.Play("rallume"); }
             }
             else
             {
@@ -166,7 +164,30 @@ public class Candle : MonoBehaviour
                 if (hp <= 0f) Die();
             }
         }
+        UpdateTrail(dt);
         UpdateVisuals();
+    }
+
+    float trailTimer;
+
+    /// <summary>Fumée discrète derrière la bougie quand elle avance ; traînée d'étincelles pendant un dash ou un bond.</summary>
+    void UpdateTrail(float dt)
+    {
+        if (dead || !GameManager.I.Playing) return;
+        Vector2 v = rb.linearVelocity;
+        float speed = v.magnitude;
+        if (speed < 0.8f) { trailTimer = 0f; return; }
+        trailTimer -= dt;
+        if (trailTimer > 0f) return;
+        Vector2 back = -v / speed, side = new Vector2(-back.y, back.x);
+        bool fast = Leaping || mobility == Mobility.TankDash || mobility == Mobility.BanditDash;
+        trailTimer = fast ? 0.02f : 0.075f;
+        if (S.moveSmoke > 0f)
+            Fx.Smoke(Pos + back * (S.radius * 0.9f) + side * Random.Range(-0.14f, 0.14f), back * 0.35f + side * Random.Range(-0.15f, 0.15f),
+                     Random.Range(0.6f, 0.95f), 0.35f, Random.Range(0.8f, 1.1f), new Color(0.95f, 0.92f, 0.88f, S.moveSmoke));
+        if (fast)
+            Fx.Spark(Pos + back * S.radius + side * Random.Range(-0.3f, 0.3f), back * Random.Range(0.5f, 2f), 0.3f, 0.35f,
+                     Color.Lerp(team.color, Color.white, 0.3f), 8);
     }
 
     /// <summary>Bond de l'Assassin, contacts du dash du Tank et de la projection : testés à chaque pas physique (fiable même à bas FPS).</summary>
@@ -203,7 +224,7 @@ public class Candle : MonoBehaviour
     {
         var gm = GameManager.I;
         if (!CanMove) return;
-        if (specialCd > 0f) { gm.Popup(Pos, "RECHARGE…", new Color(0.6f, 0.6f, 0.6f), 0.7f); return; }
+        if (specialCd > 0f) { gm.Tell(team.moverSlot, $"RECHARGE : ENCORE {Mathf.CeilToInt(specialCd)} s"); return; }
         var enemy = gm.OtherTeam(team).candle;
         switch (MoverClass)
         {
@@ -211,6 +232,7 @@ public class Candle : MonoBehaviour
                 mobility = Mobility.TankDash;
                 mobilityTimer = S.tankDashTime;
                 dashVel = Dir * S.tankDashSpeed;
+                GameAudio.Play("dash");
                 gm.Popup(Pos, "DASH DÉFENSIF", new Color(0.75f, 0.9f, 1f), 0.9f);
                 break;
 
@@ -221,6 +243,7 @@ public class Candle : MonoBehaviour
                 zone.transform.position = Pos;
                 zone.Init(this, S.magZoneRadius, S.magChargeTime);
                 BoltFx.Spawn(Pos + new Vector2(0.4f, 6f), Pos, new Color(0.85f, 0.75f, 1f));
+                GameAudio.Play("teleport_charge", 1f, 0f);
                 gm.Popup(Pos, "TÉLÉPORTATION…", new Color(0.8f, 0.6f, 1f), 0.9f);
                 break;
 
@@ -229,18 +252,20 @@ public class Candle : MonoBehaviour
                 float d = to.magnitude;
                 if (!enemy.Targetable || d < S.banditDashMin || d > S.banditDashMax || !GameManager.ClearPath(Pos, enemy.Pos, 0.15f, this, enemy))
                 {
-                    gm.Popup(Pos, "HORS DE PORTÉE", new Color(0.7f, 0.7f, 0.7f), 0.8f);
+                    gm.Tell(team.moverSlot, !enemy.Targetable ? "ENNEMI ÉTEINT" : d < S.banditDashMin ? "ENNEMI TROP PRÈS"
+                        : d > S.banditDashMax ? "ENNEMI TROP LOIN" : "UN MUR VOUS SÉPARE");
                     return;
                 }
                 Vector2 behind = enemy.Pos - enemy.Dir * (S.radius * 2f + 0.3f);
                 if (GameManager.WallAt(behind, S.radius) || !GameManager.ClearPath(Pos, behind, 0.15f, this, enemy))
                 {
-                    gm.Popup(Pos, "PAS DE PLACE", new Color(0.7f, 0.7f, 0.7f), 0.8f);
+                    gm.Tell(team.moverSlot, "PAS DE PLACE DERRIÈRE LUI");
                     return;
                 }
                 // Préparation : le dash part après banditDashDelay (cible recalculée à ce moment-là)
                 mobility = Mobility.BanditWindup;
                 mobilityTimer = S.banditDashDelay;
+                GameAudio.Play("preparation");
                 gm.Popup(Pos, "PRÉPARE SON DASH…", new Color(0.95f, 0.45f, 0.35f), 0.9f);
                 break;
         }
@@ -263,6 +288,7 @@ public class Candle : MonoBehaviour
             Vector2 p = gm.TeleportPoint(this);
             BoltFx.Spawn(Pos, p, new Color(0.85f, 0.75f, 1f));
             TeleportTo(p);
+            GameAudio.Play("teleport");
             Vector2 look = enemy.Pos - p;
             if (look.sqrMagnitude > 0.01f) facing = Mathf.Atan2(look.y, look.x) * Mathf.Rad2Deg;
             gm.Popup(Pos, "TÉLÉPORTÉ", new Color(0.8f, 0.6f, 1f));
@@ -284,10 +310,11 @@ public class Candle : MonoBehaviour
         if (!enemy.Targetable || !GameManager.ClearPath(Pos, enemy.Pos, 0.15f, this, enemy)
             || GameManager.WallAt(behind, S.radius) || !GameManager.ClearPath(Pos, behind, 0.15f, this, enemy))
         {
-            gm.Popup(Pos, "DASH RATÉ", new Color(0.7f, 0.7f, 0.7f), 0.8f);
+            gm.Tell(team.moverSlot, "DASH RATÉ : ENNEMI PERDU DE VUE");
             return;
         }
         float dist = (behind - Pos).magnitude;
+        GameAudio.Play("dash", 1f, 0.05f, 1.2f);
         mobility = Mobility.BanditDash;
         mobilityTimer = Mathf.Max(0.05f, dist / S.banditDashSpeed);
         dashVel = (behind - Pos) / mobilityTimer;
@@ -319,6 +346,7 @@ public class Candle : MonoBehaviour
         Vector2 dir = enemy.Pos - Pos;
         dir = dir.sqrMagnitude > 0.0001f ? dir.normalized : Dir;
         enemy.Rammed(dir);
+        GameAudio.Play("percute");
         EndMobility();
     }
 
@@ -348,6 +376,7 @@ public class Candle : MonoBehaviour
             rammedTimer = 0f;
             knockTimer = 0f;
             Stun(S.tankRamWallStun);
+            GameAudio.Play("percute", 1f, 0.05f, 0.8f);
             Damage(S.tankRamWallDamage);
             flashTimer = 0.12f;
             GameManager.I.Popup(Pos, "-" + Mathf.RoundToInt(S.tankRamWallDamage) + " CONTRE LE MUR !", new Color(1f, 0.45f, 0.35f), 1.3f);
@@ -384,6 +413,9 @@ public class Candle : MonoBehaviour
         if (combat.Parrying)
         {
             combat.OnParried();
+            GameAudio.Play("contre");
+            Fx.Ring(Pos, 0.8f, 2.2f, 0.3f, new Color(0.65f, 1f, 0.5f, 0.9f));
+            Fx.Burst(Pos - away * S.radius, new Color(0.65f, 1f, 0.5f), 10, 5f, 0.25f, 0.35f, -away);
             if (melee) attacker.combat.InterruptAttack();
             gm.Popup(Pos, "CONTRÉ !", new Color(0.65f, 1f, 0.5f), 1.2f);
             return false;
@@ -395,6 +427,7 @@ public class Candle : MonoBehaviour
             if (kind == AttackKind.Push)
             {
                 Stun(S.stunDuration);
+                GameAudio.Play("garde_brisee");
                 Knock(away * knockback * S.guardBreakKnockbackMult);
                 gm.Popup(Pos, "GARDE BRISÉE", new Color(1f, 0.8f, 0.3f), 1.1f);
                 return true;
@@ -404,6 +437,8 @@ public class Candle : MonoBehaviour
                 attacker.Stun(S.stunDuration);
                 attacker.Knock(-away * S.blockedRecoilSpeed);
             }
+            GameAudio.Play("bouclier");
+            Fx.Burst(Pos - away * 0.55f, new Color(0.75f, 0.9f, 1f), 10, 5f, 0.22f, 0.3f, -away);
             gm.Popup(Pos, "BLOQUÉ", new Color(0.7f, 0.85f, 1f), 1.1f);
             return false;
         }
@@ -411,6 +446,7 @@ public class Candle : MonoBehaviour
         if (kind == AttackKind.Push)
         {
             Knock(away * knockback);
+            GameAudio.Play("percute", 0.5f, 0.05f, 1.4f);
             if (Busy)
             {
                 Stun(PushedStun);
@@ -437,12 +473,16 @@ public class Candle : MonoBehaviour
         bool marked = markTimer > 0f && markedBy == attacker;
         if (marked) damage *= S.markDamageMult;
         Knock(away * knockback);
+        GameAudio.Play("touche", Mathf.Lerp(0.6f, 1f, damage / 18f), 0.08f, Mathf.Lerp(1.25f, 0.8f, damage / 18f));
         Damage(damage);
         if (marked) attacker.Heal(damage * S.markLifesteal);
         combat.InterruptAttack();
         flashTimer = 0.08f;
+        // éclats de cire chaude projetés dans le sens du coup, plus nombreux si le coup est fort
+        Fx.Burst(Pos, new Color(1f, 0.72f, 0.35f), Mathf.Clamp(Mathf.RoundToInt(damage * 0.6f), 5, 18), 4f + damage * 0.12f, 0.26f, 0.4f, away);
         gm.Popup(Pos, "-" + Mathf.RoundToInt(damage) + (marked ? " MARQUÉ" : ""), new Color(1f, 0.45f, 0.35f), damage >= S.hitWaxMinDamage ? 1.3f : 1f);
-        if (!dead && damage >= S.hitWaxMinDamage) gm.DropWaxFrom(this, toAtt, damage * S.hitWaxHealFrac);
+        // le tourbillon ne fait pas tomber de cire : le Guerrier se soignait aussitôt avec
+        if (!dead && damage >= S.hitWaxMinDamage && kind != AttackKind.Spin) gm.DropWaxFrom(this, toAtt, damage * S.hitWaxHealFrac);
         return true;
     }
 
@@ -484,6 +524,7 @@ public class Candle : MonoBehaviour
 
     public void Stun(float d)
     {
+        if (d >= 0.5f && stunTimer <= 0f) GameAudio.Play("etourdi", 0.6f);
         stunTimer = Mathf.Max(stunTimer, d);
         if (Busy) EndMobility();
         combat.Interrupt();
@@ -540,6 +581,7 @@ public class Candle : MonoBehaviour
         visual.gameObject.SetActive(false);
         lamp.enabled = false;
         rb.linearVelocity = Vector2.zero;
+        GameAudio.Play("mort");
         GameManager.I.OnCandleKilled(this);
     }
 
@@ -589,7 +631,9 @@ public class Candle : MonoBehaviour
         float n = Mathf.PerlinNoise(Time.time * 6f, noiseSeed);
         flame.transform.localScale = Vector3.one * (0.28f + 0.1f * n);
         flameCore.transform.localScale = Vector3.one * (0.13f + 0.05f * n);
-        body.color = flashTimer > 0f ? Color.white : combat.Boosted ? Color.Lerp(bodyColor, new Color(1f, 0.4f, 0.2f), 0.5f + 0.3f * n) : bodyColor;
+        var baseCol = combat.Boosted ? Color.Lerp(bodyColor, new Color(1f, 0.4f, 0.2f), 0.5f + 0.3f * n) : bodyColor;
+        float blink = combat.ChargeBlink;   // attaque chargée prête : petit clignotement
+        body.color = flashTimer > 0f ? Color.white : Color.Lerp(baseCol, Color.white, 0.85f * blink);
 
         stunRing.enabled = Stunned && !dead;
         if (stunRing.enabled) stunRing.transform.localRotation = Quaternion.Euler(0, 0, Time.time * 360f);
@@ -609,14 +653,14 @@ public class Candle : MonoBehaviour
         float fn = LightFlicker.FlameNoise(Time.time, noiseSeed + 7f);
         float flick = 1f + (fn - 0.5f) * 2f * S.lightFlicker;
         float hk = Mathf.Lerp(S.lightMinFrac, 1f, HpFrac);
-        lamp.pointLightOuterRadius = S.lightBaseRadius * hk * flick;
-        lamp.intensity = S.candleLightIntensity * hk * (1f + (fn - 0.5f) * 0.25f);
+        lamp.pointLightOuterRadius = S.lightBaseRadius * ConceptLighting.Spread * hk * flick;
+        lamp.intensity = S.candleLightIntensity * ConceptLighting.Power * hk * (1f + (fn - 0.5f) * 0.25f);
         // la lueur faiblit avec la vie (la cire fond) et crépite avec la flamme
         float g = S.glowStrength;
         var hc = haloColor; hc.a = 0.42f * g * hk * (0.85f + 0.3f * fn);
         haloWide.color = hc;
-        haloCore.color = new Color(1f, 0.8f, 0.5f, 0.75f * g * Mathf.Lerp(0.5f, 1f, HpFrac) * (0.8f + 0.4f * fn));
-        haloCore.transform.localScale = Vector3.one * (0.7f + 0.25f * fn);
+        haloCore.color = new Color(1f, 0.8f, 0.5f, 0.75f * g * Mathf.Lerp(0.5f, 1f, HpFrac) * (0.8f + 0.4f * fn) + 0.25f * blink);
+        haloCore.transform.localScale = Vector3.one * (0.7f + 0.25f * fn + 0.6f * blink);
         var fc = flame.color; fc.a = Mathf.Lerp(0.45f, 1f, HpFrac); flame.color = fc;
     }
 }

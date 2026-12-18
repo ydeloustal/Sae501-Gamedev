@@ -51,6 +51,7 @@ public class Teleporter : MonoBehaviour
         // Lueur colorée qui respire : large halo sur le sol devant le portail + cœur vif sur l'arche
         float g = GameManager.I.settings.glowStrength;
         var wide = Shapes.GlowSprite(transform, "Halo", new Color(c.r, c.g, c.b, 0.45f * g), 3, new Vector2(0.5f, 0), 3.2f);
+        WallGlow.Clip(transform, new Vector2(0.3f, 0f), wide);   // la lueur ne déborde pas derrière le mur
         var core = Shapes.GlowSprite(transform, "HaloCore", new Color(Mathf.Lerp(c.r, 1f, 0.4f), Mathf.Lerp(c.g, 1f, 0.4f), Mathf.Lerp(c.b, 1f, 0.4f), 0.6f * g), 6, new Vector2(0.1f, 0), 1.3f);
         core.transform.localScale = new Vector3(0.9f, 1.8f, 1f);
 
@@ -64,11 +65,16 @@ public class Teleporter : MonoBehaviour
         lgo.transform.SetParent(transform, false);
         lgo.transform.localPosition = new Vector2(8f * ConceptLighting.ArtPx, 0f);
         var l = ConceptLighting.Setup(lgo.AddComponent<Light2D>(), c.linear, 1.25f, 56f, 15f);
+        BakedWalls.Add(l);
         LightFlicker.Add(gameObject, l, 0.22f, 1f, true, wide, core);
         // étincelles qui montent du portail
         sparks = new SpriteRenderer[6];
         for (int i = 0; i < sparks.Length; i++)
             sparks[i] = Shapes.GlowSprite(transform, "Spark", c, 7, default, 0.16f);
+        // poussière de lumière aspirée en spirale par le portail
+        motes = new SpriteRenderer[MoteCount];
+        for (int i = 0; i < MoteCount; i++)
+            motes[i] = Shapes.GlowSprite(transform, "Mote", c, 7, default, 0.2f);
     }
 
     void OnTriggerEnter2D(Collider2D other) => TryUse(other);
@@ -83,13 +89,27 @@ public class Teleporter : MonoBehaviour
         // il faut avancer vers le mur (pas juste le frôler en sortant)
         if (Vector2.Dot(c.Dir, -normal) < 0.2f && c.KnockVelocity.sqrMagnitude < 0.01f) return;
         nextUse[c] = Time.time + S.teleportCooldown;
+        Whoosh();
+        partner.Whoosh();
+        GameAudio.Play("portail");
         c.TeleportTo(partner.Exit);
         c.facing = Mathf.Atan2(partner.normal.y, partner.normal.x) * Mathf.Rad2Deg;
         c.Flash();
         GameManager.I.Popup(c.Pos, "TÉLÉPORTÉ", color, 0.9f);
     }
 
-    SpriteRenderer[] sparks;
+    const int MoteCount = 16;
+    SpriteRenderer[] sparks, motes;
+
+    /// <summary>Passage d'une bougie : gerbe et anneau à la couleur du portail, à l'entrée comme à la sortie.</summary>
+    void Whoosh()
+    {
+        Vector2 p = (Vector2)transform.position + normal * 0.25f;
+        var bright = Color.Lerp(color, Color.white, 0.3f);
+        Fx.Burst(p, bright, 18, 6f, 0.3f, 0.5f, normal);
+        Fx.Ring(p, 0.6f, 2.6f, 0.35f, bright);
+        Fx.Flash(p + normal * 0.3f, color.linear, 2f, 5f, 0.3f);
+    }
 
     void Update()
     {
@@ -102,6 +122,19 @@ public class Teleporter : MonoBehaviour
             sparks[i].transform.localPosition = new Vector2(0.15f + k * 0.9f, side + Mathf.Sin(t * 3f + i) * 0.08f);
             var sc = color; sc.a = Mathf.Sin(k * Mathf.PI) * 0.8f;
             sparks[i].color = sc;
+        }
+        for (int i = 0; i < MoteCount; i++)
+        {
+            // k : 0 = apparaît devant le portail, 1 = avalée ; elle accélère et tourne en approchant
+            float h = Mathf.Repeat(i * 0.618034f, 1f);
+            float k = Mathf.Repeat(t * (0.35f + 0.2f * h) + h * 7f, 1f);
+            float r = (1f - k * k) * (1.1f + 0.5f * h);
+            float a = (h * 2f - 1f) * 1.25f + k * (i % 2 == 0 ? 1.1f : -1.1f);
+            motes[i].transform.localPosition = new Vector2(0.12f + Mathf.Abs(Mathf.Cos(a)) * r, Mathf.Sin(a) * r * 0.85f);
+            motes[i].transform.localScale = Vector3.one * Mathf.Lerp(0.26f, 0.12f, k);
+            var mc = Color.Lerp(color, Color.white, 0.35f * k);
+            mc.a = Mathf.Sin(Mathf.Clamp01(k * 1.02f) * Mathf.PI) * 0.9f;
+            motes[i].color = mc;
         }
         swirl.transform.localScale = new Vector3(0.3f, 1.3f * (0.85f + 0.15f * Mathf.Sin(t * 3f)), 1);
         var c = portal.color;

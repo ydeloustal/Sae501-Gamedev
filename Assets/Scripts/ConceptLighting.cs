@@ -22,8 +22,40 @@ public static class ConceptLighting
     static readonly FieldInfo NormalDistanceField = typeof(Light2D).GetField("m_NormalMapDistance", BindingFlags.NonPublic | BindingFlags.Instance);
 
     static Texture2D aoTex;
+    static byte[] aoPx;
 
     public static float ArtPx => GameManager.I.settings.tileSize / 16f;
+
+    /// <summary>Multiplicateur de portée commun à toutes les lumières du concept (1 = rayons d'origine).</summary>
+    public static float Spread => GameManager.I.settings.lightSpread;
+
+    /// <summary>Multiplicateur de puissance commun à toutes les lumières du concept (1 = valeurs d'origine).</summary>
+    public static float Power => GameManager.I.settings.lightPower;
+
+    // Lumières arrêtées par les murs (pour activer / couper toutes les ombres d'un coup)
+    static readonly System.Collections.Generic.List<Light2D> blocked = new();
+
+    /// <summary>Les murs arrêtent complètement cette lumière (ombres 2D, si elles sont activées dans les réglages).</summary>
+    public static void BlockByWalls(Light2D l)
+    {
+        l.shadowsEnabled = GameManager.I.settings.shadows;
+        l.shadowIntensity = 1f;   // le concept laissait passer 12 % : en jeu, on voyait la lumière dans le couloir voisin
+        if (blocked.Count > 80) blocked.RemoveAll(b => b == null);
+        blocked.Add(l);
+    }
+
+    /// <summary>Retire les ombres 2D d'une lumière (remplacées par un masque calculé, voir BakedWalls).</summary>
+    public static void Unblock(Light2D l)
+    {
+        blocked.Remove(l);
+        l.shadowsEnabled = false;
+    }
+
+    public static void SetShadows(bool on)
+    {
+        blocked.RemoveAll(b => b == null);
+        foreach (var l in blocked) l.shadowsEnabled = on;
+    }
 
     /// <summary>Couleur « #rrggbb » du concept, en valeur linéaire (le concept travaille en linéaire : hex^2,2).</summary>
     public static Color Hex(string hex)
@@ -36,19 +68,20 @@ public static class ConceptLighting
     /// Règle une Light2D ponctuelle comme une lumière du concept : light(x, y, couleur, puissance, rayon, hauteur).
     /// Rayon et hauteur en pixels d'art. Atténuation (1 − d/r)^1,7 ≈ falloffIntensity 0,68.
     /// La diffusion du concept (0,8 × N·L + 0,28) est plus douce que celle d'URP (N·L) : la lumière est placée 1,7 fois plus haut.
+    /// Rayon et hauteur suivent la propagation (lightSpread) : sans monter la source, le sol lointain resterait sombre (lumière rasante).
     /// </summary>
-    public static Light2D Setup(Light2D l, Color linearColor, float power, float radiusPx, float heightPx, bool shadows = false)
+    public static Light2D Setup(Light2D l, Color linearColor, float power, float radiusPx, float heightPx, bool walls = true)
     {
         float px = ArtPx;
         l.lightType = Light2D.LightType.Point;
         l.color = linearColor;
-        l.intensity = power;
+        l.intensity = power * Power;
         l.pointLightInnerRadius = 0f;
-        l.pointLightOuterRadius = radiusPx * px;
+        l.pointLightOuterRadius = radiusPx * px * Spread;
         l.falloffIntensity = 0.68f;
-        l.shadowsEnabled = shadows;
-        l.shadowIntensity = 0.88f;   // le concept garde 12 % de la lumière derrière un mur
-        SetNormals(l, heightPx * 1.7f * px);
+        if (walls) BlockByWalls(l);
+        else l.shadowsEnabled = false;
+        SetNormals(l, heightPx * 1.7f * px * Spread);
         return l;
     }
 
@@ -83,9 +116,27 @@ public static class ConceptLighting
             if (aoTex != null) Object.Destroy(aoTex);
             aoTex = new Texture2D(w, h, TextureFormat.R8, false, true) { name = "ConceptAO", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
         }
-        var px = new byte[w * h];
-        for (int ty = 0; ty < m.H; ty++)
-        for (int tx = 0; tx < m.W; tx++)
+        aoPx = new byte[w * h];
+        FillAO(m, 0, 0, m.W - 1, m.H - 1);
+        Vector2 origin = m.TileCenter(0, 0) - Vector2.one * m.ts * 0.5f;
+        Vector2 size = m.WorldSize;
+        Shader.SetGlobalTexture(AOTexId, aoTex);
+        Shader.SetGlobalVector(AOParamsId, new Vector4(origin.x, origin.y, 1f / size.x, 1f / size.y));
+    }
+
+    /// <summary>Des murs ont été détruits entre les tuiles a et b : l'occlusion est recalculée autour (sinon le sol libéré garde la clarté d'un mur).</summary>
+    public static void RefreshAO(Maze m, Vector2Int a, Vector2Int b)
+    {
+        if (aoTex == null || aoPx == null || aoPx.Length != m.W * m.H * 256) return;
+        FillAO(m, Mathf.Max(0, Mathf.Min(a.x, b.x) - 1), Mathf.Max(0, Mathf.Min(a.y, b.y) - 1),
+                  Mathf.Min(m.W - 1, Mathf.Max(a.x, b.x) + 1), Mathf.Min(m.H - 1, Mathf.Max(a.y, b.y) + 1));
+    }
+
+    static void FillAO(Maze m, int x0, int y0, int x1, int y1)
+    {
+        int w = m.W * 16;
+        for (int ty = y0; ty <= y1; ty++)
+        for (int tx = x0; tx <= x1; tx++)
         {
             bool wall = m.solid[tx, ty];
             for (int y = 0; y < 16; y++)
@@ -108,14 +159,10 @@ public static class ConceptLighting
                     }
                     ao = 0.3f + 0.6f * Mathf.Clamp01(d / 9f);
                 }
-                px[(ty * 16 + y) * w + tx * 16 + x] = (byte)Mathf.RoundToInt(Mathf.Clamp01(ao / 1.2f) * 255f);
+                aoPx[(ty * 16 + y) * w + tx * 16 + x] = (byte)Mathf.RoundToInt(Mathf.Clamp01(ao / 1.2f) * 255f);
             }
         }
-        aoTex.SetPixelData(px, 0);
+        aoTex.SetPixelData(aoPx, 0);
         aoTex.Apply(false);
-        Vector2 origin = m.TileCenter(0, 0) - Vector2.one * m.ts * 0.5f;
-        Vector2 size = m.WorldSize;
-        Shader.SetGlobalTexture(AOTexId, aoTex);
-        Shader.SetGlobalVector(AOParamsId, new Vector4(origin.x, origin.y, 1f / size.x, 1f / size.y));
     }
 }

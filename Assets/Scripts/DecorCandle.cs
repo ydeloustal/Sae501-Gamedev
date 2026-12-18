@@ -28,7 +28,7 @@ public class DecorCandle : MonoBehaviour
             flameSize = 0.3f * size;
             flame = MapArt.Place(transform, "Flame", "Labyrinthe/flamme_torche", 3, new Vector2(0f, 0.02f) * size, flameSize, false);
             // lumière de torche du concept : #ff8a3a, puissance 1,45, rayon 78 px, hauteur 18 px ; ombres portées par les murs
-            ConceptLighting.Setup(lamp, ConceptLighting.Hex("#ff8a3a"), 1.45f, 78f * size, 18f, S.shadows);
+            ConceptLighting.Setup(lamp, ConceptLighting.Hex("#ff8a3a"), 1.45f, 78f * size, 18f);
         }
         else
         {
@@ -38,8 +38,9 @@ public class DecorCandle : MonoBehaviour
             flameSize = 0.16f * size;
             flame = MapArt.Place(transform, "Flame", MapArt.Folder(GameManager.I.mapKind) + "flamme_orange", 3, new Vector2(0.01f, 0.02f) * size, flameSize, false);
             // bougies de la forêt (concept) : #ff9a4a, puissance 1,45, rayon 78 px, hauteur 18 px
-            ConceptLighting.Setup(lamp, ConceptLighting.Hex("#ff9a4a"), 1.45f, 78f * size, 18f, S.shadows);
+            ConceptLighting.Setup(lamp, ConceptLighting.Hex("#ff9a4a"), 1.45f, 78f * size, 18f);
         }
+        BakedWalls.Add(lamp);
         baseIntensity = lamp.intensity;
         baseRadius = lamp.pointLightOuterRadius;
         flameSize = flame.transform.localScale.x;   // échelle de base de la flamme (vacille autour)
@@ -48,6 +49,7 @@ public class DecorCandle : MonoBehaviour
         float g = S.glowStrength;
         var wide = Shapes.GlowSprite(transform, "Halo", new Color(1f, 0.5f, 0.18f, (torch ? 0.32f : 0.28f) * g), 4, default, (torch ? 3.4f : 2.6f) * size);
         var core = Shapes.GlowSprite(transform, "HaloCore", new Color(1f, 0.78f, 0.45f, (torch ? 0.75f : 0.4f) * g), 4, new Vector2(0f, 0.02f) * size, (torch ? 0.9f : 0.55f) * size);
+        WallGlow.Clip(transform, default, wide);   // la lueur s'arrête au mur
         fl = LightFlicker.Add(gameObject, lamp, flicker, 1f, false, wide, core);
     }
 

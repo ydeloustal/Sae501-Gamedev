@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 /// Arbre de la forêt : obstacle. Une frappe lourde (ou n'importe quelle frappe sous Light) l'enflamme :
 /// il brûle quelques secondes (brûle les bougies trop proches), puis il ne reste qu'une souche franchissable.
 /// </summary>
-public class Tree : MonoBehaviour
+public class ForestTree : MonoBehaviour
 {
     float radius, burnTimer, noise;
     bool burning, burnt;
@@ -54,6 +54,7 @@ public class Tree : MonoBehaviour
         if (burning || burnt) return;
         burning = true;
         burnTimer = S.treeBurnTime;
+        GameAudio.Play("arbre_feu");
         if (textured) MapArt.SetSprite(canopy, MapArt.Get(F + "arbre_en_feu"));
         flames = new SpriteRenderer[5];
         for (int i = 0; i < flames.Length; i++)
@@ -92,8 +93,8 @@ public class Tree : MonoBehaviour
             flames[i].color = fcol;
         }
         float fn = LightFlicker.FlameNoise(t, noise);
-        fireLight.pointLightOuterRadius = 120f * ConceptLighting.ArtPx * (0.85f + 0.3f * fn) * Mathf.Lerp(0.4f, 1f, k);
-        fireLight.intensity = 2.5f * (0.8f + 0.4f * fn) * Mathf.Lerp(0.5f, 1f, k);
+        fireLight.pointLightOuterRadius = 120f * ConceptLighting.ArtPx * ConceptLighting.Spread * (0.85f + 0.3f * fn) * Mathf.Lerp(0.4f, 1f, k);
+        fireLight.intensity = 2.5f * ConceptLighting.Power * (0.8f + 0.4f * fn) * Mathf.Lerp(0.5f, 1f, k);
         fireHalo.color = new Color(1f, 0.45f, 0.12f, (0.3f + 0.35f * fn) * S.glowStrength * Mathf.Lerp(0.3f, 1f, k));
         fireHalo.transform.localScale = Vector3.one * radius * (5f + 1.5f * fn) * Mathf.Lerp(0.5f, 1f, k);
 

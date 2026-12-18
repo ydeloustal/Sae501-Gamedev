@@ -28,8 +28,8 @@ public class ArcadeInput : MonoBehaviour
     public static int SimulatedMask;
 #endif
 
-#if UNITY_EDITOR || WEB_DEMO
-    // Clavier de secours : éditeur, et variante web (GitHub Pages, define WEB_DEMO). Jamais dans le build borne.
+#if UNITY_EDITOR || UNITY_WEBGL
+    // Clavier de secours : éditeur et builds WebGL, en complément des boutons physiques.
     // index = numéro de bouton Bn
     static readonly KeyCode[] keys =
     {
@@ -59,10 +59,8 @@ public class ArcadeInput : MonoBehaviour
         int mask = 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
         mask = AnatidaeButtons();
-#if WEB_DEMO
         for (int n = 0; n < Count; n++)
             if (Input.GetKey(keys[n])) mask |= 1 << n;
-#endif
 #elif UNITY_EDITOR
         mask = SimulatedMask;
         for (int n = 0; n < Count; n++)

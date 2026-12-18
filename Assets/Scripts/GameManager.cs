@@ -11,7 +11,7 @@ using UnityEngine.SceneManagement;
 [DefaultExecutionOrder(-100)]
 public class GameManager : MonoBehaviour
 {
-    public enum Phase { Title, ClassSelect, MapSelect, MapRoulette, Countdown, Playing, RoundOver, GameOver }
+    public enum Phase { Title, ModeSelect, Briefing, ClassSelect, MapSelect, MapRoulette, Countdown, Playing, RoundOver, GameOver }
 
     public static GameManager I;
     static bool startInSelect;
@@ -19,6 +19,26 @@ public class GameManager : MonoBehaviour
     static int lastMap;
     static int forcedSeed;
     static bool? shadowOverride;
+
+    /// <summary>Mode 2 joueurs contre IA : équipe des joueurs (0 = bleu, 1 = rouge), -1 = 4 joueurs.</summary>
+    static int humanTeam = -1;
+    /// <summary>Les explications ont déjà été lues depuis l'écran titre (une revanche ne les remontre pas).</summary>
+    static bool briefed;
+    public bool VsAI => humanTeam >= 0;
+    public int HumanCount => VsAI ? 2 : 4;
+
+    /// <summary>Choix du mode : 0 = 4 joueurs, 1 = 2 joueurs contre IA (un curseur commun à la table).</summary>
+    public int modeChoice;
+    /// <summary>Équipe qui vient de demander l'IA : l'autre a encore modeJoin secondes pour appuyer et passer en 4 joueurs.</summary>
+    public int aiAsk = -1;
+    public float aiAskTimer;
+    public const float ModeJoinTime = 4f;
+
+    /// <summary>Explications : page affichée à chaque place (0 rôle, 1 capacité, 2 but du jeu, 3 = terminé) et boutons déjà essayés.</summary>
+    public readonly int[] briefPage = new int[4];
+    public readonly int[] briefTried = new int[4];
+    public readonly float[] briefNext = new float[4];
+    float briefIdle;
 
     /// <summary>État gardé d'une manche à l'autre : la scène est rechargée (nouvelle carte, tout repart de zéro).</summary>
     class RoundCarry
@@ -102,8 +122,11 @@ public class GameManager : MonoBehaviour
         if (shadowOverride.HasValue) settings.shadows = shadowOverride.Value;
         Shapes.Init();
         BuildSeats();
-        phase = startInSelect ? Phase.ClassSelect : Phase.Title;
+        phase = startInSelect ? Phase.ModeSelect : Phase.Title;
         startInSelect = false;
+        if (phase == Phase.Title && carry == null) { humanTeam = -1; briefed = false; }
+        modeChoice = VsAI ? 1 : 0;
+        ApplyMode();
         if (carry != null) StartCarriedRound();
     }
 
@@ -173,6 +196,7 @@ public class GameManager : MonoBehaviour
             t.candle = go.AddComponent<Candle>();
             t.candle.Init(t);
         }
+        foreach (var t in teams) if (t.moverSlot.ai) AIPlayer.Attach(t);
 
         // Deux points à capturer (bas et haut), un seul actif à la fois
         hills = new Hill[maze.hillCenters.Length];
@@ -292,32 +316,25 @@ public class GameManager : MonoBehaviour
 
     void PlaceDecorCandles(System.Random rng, List<Vector2> reserved)
     {
-        // Labyrinthe : torches murales tamisées dans les coins ; forêt : bougies au pied des arbres
+        // Labyrinthe : torches et bougies contre les murs ; forêt : bougies au pied des arbres
         bool torches = mapKind == MapKind.Maze;
-        int wanted = torches ? settings.mazeTorchesPerSide : settings.decorCandlesPerSide;
+        if (torches) { PlaceMazeLights(rng, reserved); return; }
+        int wanted = settings.decorCandlesPerSide;
         var spots = new List<Vector2>();
         int placed = 0;
         for (int attempt = 0; attempt < 400 && placed < wanted; attempt++)
         {
-            Vector2 p;
-            if (mapKind == MapKind.Maze)
-            {
-                if (!maze.CornerSpot(rng, out p)) continue;
-            }
-            else
-            {
-                // au pied des arbres
-                if (maze.trees.Count == 0) break;
-                var (tp, tr) = maze.trees[rng.Next(maze.trees.Count)];
-                float a = (float)rng.NextDouble() * Mathf.PI * 2f;
-                p = tp + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (tr + 0.35f);
-            }
+            // au pied des arbres
+            if (maze.trees.Count == 0) break;
+            var (tp, tr) = maze.trees[rng.Next(maze.trees.Count)];
+            float a = (float)rng.NextDouble() * Mathf.PI * 2f;
+            Vector2 p = tp + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (tr + 0.35f);
             if (p.x > -1f) continue;
-            if (mapKind == MapKind.Forest && WallAt(p, 0.12f)) continue;
+            if (WallAt(p, 0.12f)) continue;
             bool ok = true;
             foreach (var r in reserved) if ((p - r).magnitude < 1.2f) ok = false;
             foreach (var h in maze.hillCenters) if ((p - h).magnitude < settings.hillRadius + 0.5f) ok = false;
-            foreach (var q in spots) if ((p - q).magnitude < (torches ? 3.5f : 4f)) ok = false;
+            foreach (var q in spots) if ((p - q).magnitude < 4f) ok = false;
             if (!ok) continue;
             spots.Add(p);
             placed++;
@@ -325,10 +342,52 @@ public class GameManager : MonoBehaviour
         foreach (var p in spots)
             foreach (var q in new[] { p, new Vector2(-p.x, p.y) })
             {
-                var d = new GameObject(torches ? "Torch" : "DecorCandle").AddComponent<DecorCandle>();
+                var d = new GameObject("DecorCandle").AddComponent<DecorCandle>();
                 d.transform.position = q;
-                d.Init(1f, torches);
+                d.Init();
             }
+    }
+
+    /// <summary>
+    /// Torches murales puis petits groupes de bougies contre les murs du labyrinthe, en miroir. Chaque source prend, parmi les emplacements libres,
+    /// le plus éloigné des sources déjà posées : la lumière se répartit et aucun couloir ne reste noir.
+    /// </summary>
+    void PlaceMazeLights(System.Random rng, List<Vector2> reserved)
+    {
+        var free = new List<Vector2>();
+        foreach (var p in maze.WallSpots())
+        {
+            bool ok = p.x < -1f;
+            foreach (var r in reserved) if ((p - r).magnitude < 1.2f) ok = false;
+            foreach (var h in maze.hillCenters) if ((p - h).magnitude < settings.hillRadius + 0.5f) ok = false;
+            if (ok) free.Add(p);
+        }
+        var spots = new List<Vector2>();
+        int torchCount = settings.mazeTorchesPerSide, total = torchCount + settings.mazeCandlesPerSide;
+        while (spots.Count < total && free.Count > 0)
+        {
+            int best = rng.Next(free.Count);
+            float bestD = -1f;
+            if (spots.Count > 0)
+                for (int i = 0; i < free.Count; i++)
+                {
+                    float d = 99f;
+                    foreach (var q in spots) d = Mathf.Min(d, (free[i] - q).magnitude, (free[i] - new Vector2(-q.x, q.y)).magnitude);
+                    d *= 0.75f + 0.25f * (float)rng.NextDouble();   // un peu d'irrégularité
+                    if (d > bestD) { bestD = d; best = i; }
+                }
+            if (spots.Count > 0 && bestD < 1.8f) break;
+            var s = free[best];
+            free.RemoveAt(best);
+            bool torch = spots.Count < torchCount;
+            spots.Add(s);
+            foreach (var q in new[] { s, new Vector2(-s.x, s.y) })
+            {
+                var d = new GameObject(torch ? "Torch" : "DecorCandle").AddComponent<DecorCandle>();
+                d.transform.position = q;
+                d.Init(torch ? 1f : 0.75f, torch);
+            }
+        }
     }
 
     // ---------- Déroulé ----------
@@ -341,15 +400,26 @@ public class GameManager : MonoBehaviour
             case Phase.Title:
                 if (ArcadeInput.AnyDown)
                 {
+                    GameAudio.Play("menu_valider");
                     foreach (var st in seats) st.Lock();
-                    SetPhase(Phase.ClassSelect);
+                    SetPhase(Phase.ModeSelect);
                 }
+                break;
+
+            case Phase.ModeSelect:
+                UpdateMode();
+                break;
+
+            case Phase.Briefing:
+                UpdateBriefing();
                 break;
 
             case Phase.ClassSelect:
                 if (UpdateChoices(classChoice, classDone, 3))
                 {
-                    for (int i = 0; i < 4; i++) lastClass[i] = classChoice[i];
+                    foreach (var st in seats)
+                        if (st.ai) classChoice[st.seat] = Random.Range(0, 3);   // classes de l'IA : au hasard
+                        else lastClass[st.seat] = classChoice[st.seat];
                     foreach (var t in teams)
                     {
                         t.moverClass = (MoverClass)classChoice[t.moverSlot.seat];
@@ -365,15 +435,15 @@ public class GameManager : MonoBehaviour
                 {
                     // Majorité des votes ; égalité → roulette
                     int forest = 0;
-                    foreach (int v in mapChoice) if (v == 1) forest++;
-                    if (forest == 2)
+                    foreach (var st in seats) if (!st.ai && mapChoice[st.seat] == 1) forest++;
+                    if (forest * 2 == HumanCount)
                     {
                         roulettePick = Random.Range(0, 2);
                         rouletteIndex = (roulettePick + RouletteSpins) % 2;
                         RouletteStopped = false;
                         SetPhase(Phase.MapRoulette);
                     }
-                    else StartMap(forest > 2 ? 1 : 0);
+                    else StartMap(forest * 2 > HumanCount ? 1 : 0);
                 }
                 break;
 
@@ -381,17 +451,31 @@ public class GameManager : MonoBehaviour
             {
                 // Le surlignage passe d'une carte à l'autre de plus en plus lentement, puis s'arrête sur la carte tirée
                 float t = phaseTime;
-                int k = 0;
+                int k = 0, wasIndex = rouletteIndex;
+                bool wasStopped = RouletteStopped;
                 while (k < RouletteSpins && t >= RouletteFirstStep * Mathf.Pow(RouletteSlowdown, k)) { t -= RouletteFirstStep * Mathf.Pow(RouletteSlowdown, k); k++; }
                 rouletteIndex = (roulettePick + RouletteSpins - k) % 2;
                 RouletteStopped = k >= RouletteSpins;
+                if (RouletteStopped && !wasStopped) GameAudio.Play("menu_valider");
+                else if (rouletteIndex != wasIndex) GameAudio.Play("menu_deplacer");
                 if (phaseTime >= RouletteSpinTime + RouletteHold) StartMap(roulettePick);
                 break;
             }
 
             case Phase.Countdown:
-                if (phaseTime >= settings.countdown)
+                int left = Mathf.CeilToInt(CountdownTime - phaseTime);
+                if (left != lastTick && left > 0 && left <= 3) GameAudio.Play("decompte", 1f, 0f);
+                lastTick = left;
+                // anneau autour de chaque bougie : montre à chaque duo où est la sienne
+                ringTimer -= Time.deltaTime;
+                if (ringTimer <= 0f)
                 {
+                    ringTimer = 0.7f;
+                    foreach (var t in teams) Fx.Ring(t.candle.Pos, 3.4f, 0.9f, 0.65f, t.color);
+                }
+                if (phaseTime >= CountdownTime)
+                {
+                    GameAudio.Play("depart", 1f, 0f);
                     foreach (var s in seats) s.Lock();   // pas d'action fantôme avec le bouton du « prêt »
                     SetPhase(Phase.Playing);
                 }
@@ -416,11 +500,7 @@ public class GameManager : MonoBehaviour
         {
             settings.shadows = !settings.shadows;
             shadowOverride = settings.shadows;
-            if (hills != null)
-            {
-                foreach (var t in teams) t.candle.SetShadows(settings.shadows);
-                foreach (var h in hills) h.SetShadows(settings.shadows);
-            }
+            ConceptLighting.SetShadows(settings.shadows);
             Debug.Log("Ombres 2D : " + settings.shadows);
         }
 #endif
@@ -432,13 +512,15 @@ public class GameManager : MonoBehaviour
         for (int i = 0; i < 4; i++)
         {
             var st = seats[i];
+            if (st.ai) continue;
             int delta = (st.Down(0) ? -1 : 0) + (st.Down(2) ? 1 : 0);
             if (delta != 0)
             {
                 done[i] = false;
+                GameAudio.Play("menu_deplacer");
                 choice[i] = (choice[i] + delta + count) % count;
             }
-            else if (st.Down(1)) done[i] = true;
+            else if (st.Down(1) && !done[i]) { done[i] = true; GameAudio.Play("menu_valider"); }
         }
 #if UNITY_EDITOR
         if (Input.GetKeyDown(KeyCode.F1)) for (int i = 0; i < 4; i++) done[i] = true;
@@ -447,6 +529,113 @@ public class GameManager : MonoBehaviour
     }
 
     public static int LastMapVote => lastMap;
+
+    int lastTick;
+    float ringTimer;
+    /// <summary>Décompte : plus long à la première manche, le temps de lire son rôle.</summary>
+    public float CountdownTime => settings.countdown + (round == 1 ? settings.firstCountdownExtra : 0f);
+
+    // ---------- Mode (4 joueurs / contre IA) ----------
+
+    /// <summary>Répartit les places entre joueurs et ordinateur selon le mode.</summary>
+    void ApplyMode()
+    {
+        foreach (var st in seats)
+        {
+            st.ai = VsAI && st.team.index != humanTeam;
+            classDone[st.seat] = mapDone[st.seat] = st.ai;
+        }
+    }
+
+    /// <summary>
+    /// Un curseur commun : Gauche / Droite changent le mode, Milieu valide. Contre l'IA, les joueurs sont l'équipe qui a validé ;
+    /// l'autre équipe a quelques secondes pour appuyer et rejoindre la partie (4 joueurs).
+    /// </summary>
+    void UpdateMode()
+    {
+        if (aiAsk >= 0) aiAskTimer -= Time.deltaTime;
+        foreach (var st in seats)
+        {
+            bool side = st.Down(0) || st.Down(2), ok = st.Down(1);
+            if (!side && !ok) continue;
+            if (aiAsk >= 0)
+            {
+                if (st.team.index != aiAsk) { StartMode(-1); return; }   // l'autre équipe est là : 2 contre 2
+                if (side) { aiAsk = -1; modeChoice = 0; GameAudio.Play("menu_retour"); }
+                else { StartMode(aiAsk); return; }   // deuxième validation : on n'attend pas
+                continue;
+            }
+            if (side) { modeChoice = 1 - modeChoice; GameAudio.Play("menu_deplacer"); }
+            else if (modeChoice == 0) { StartMode(-1); return; }
+            else { aiAsk = st.team.index; aiAskTimer = ModeJoinTime; GameAudio.Play("menu_valider"); }
+        }
+        if (aiAsk >= 0 && aiAskTimer <= 0f) StartMode(aiAsk);
+    }
+
+    void StartMode(int humans)
+    {
+        humanTeam = humans;
+        ApplyMode();
+        GameAudio.Play("menu_valider");
+        foreach (var st in seats) { st.Lock(); briefPage[st.seat] = st.ai ? 3 : 0; }
+        SetPhase(briefed ? Phase.ClassSelect : Phase.Briefing);
+    }
+
+    // ---------- Explications ----------
+
+    const int BriefMaxPresses = 10;
+    readonly int[] briefPresses = new int[4];
+
+    /// <summary>
+    /// Trois pages, chacun à son rythme : essayer ses 3 boutons (rôle), appuyer sur Gauche + Droite (capacité), lire le but du jeu (Milieu).
+    /// Si des places restent vides, la partie continue sans les attendre.
+    /// </summary>
+    void UpdateBriefing()
+    {
+        bool all = true, any = false;
+        briefIdle += Time.deltaTime;
+        foreach (var st in seats)
+        {
+            int i = st.seat;
+            if (st.ai) continue;
+            if (briefPage[i] >= 3) { any = true; continue; }
+            all = false;
+            for (int b = 0; b < 3; b++)
+                if (st.Down(b))
+                {
+                    briefIdle = 0f;
+                    briefPresses[i]++;
+                    if (briefPage[i] == 0 && (briefTried[i] & 1 << b) == 0) { briefTried[i] |= 1 << b; GameAudio.Play("menu_deplacer"); }
+                }
+            bool done = briefPage[i] switch
+            {
+                // un joueur qui insiste sans suivre la consigne passe quand même à la suite
+                0 => briefTried[i] == 7 || briefPresses[i] >= BriefMaxPresses,
+                1 => st.Held(0) && st.Held(2) || briefPresses[i] >= BriefMaxPresses,
+                _ => st.Down(1),
+            };
+            if (briefNext[i] > 0f)
+            {
+                // petite pause pour voir le résultat avant de tourner la page
+                briefNext[i] -= Time.deltaTime;
+                if (briefNext[i] <= 0f) { briefPage[i]++; briefPresses[i] = 0; st.Lock(); }
+            }
+            else if (done) { briefNext[i] = briefPage[i] == 2 ? 0.01f : 1f; GameAudio.Play("menu_valider"); }
+        }
+#if UNITY_EDITOR
+        if (Input.GetKeyDown(KeyCode.F1)) all = true;
+#endif
+        if (!all && !(any && briefIdle > 15f)) return;
+        briefed = true;
+        foreach (var st in seats) st.Lock();
+        SetPhase(Phase.ClassSelect);
+    }
+
+    /// <summary>Message court pour un seul joueur (capacité refusée, recharge…), affiché sur son panneau.</summary>
+    public void Tell(PlayerSlot s, string text)
+    {
+        if (!s.ai) hud.Tell(s, text);
+    }
 
     void StartMap(int pick)
     {
@@ -471,7 +660,8 @@ public class GameManager : MonoBehaviour
         if (!hills[activeHill].active && roundTime >= settings.hillAppearAt)
         {
             hills[activeHill].SetActive(true);
-            hud.Announce("LA ZONE EST OUVERTE !", Hill.NeutralFlame);
+            hud.Announce("LA ZONE EST OUVERTE AU CENTRE !", Hill.NeutralFlame);
+            GameAudio.Play("zone_ouverte", 1f, 0f);
         }
 
         skyTimer -= dt;
@@ -491,6 +681,7 @@ public class GameManager : MonoBehaviour
                 {
                     RainZone.Spawn(settings, maze.WorldSize * 0.5f);
                     hud.Announce("UNE AVERSE ARRIVE !", new Color(0.55f, 0.75f, 1f));
+                    GameAudio.Play("averse");
                 }
             }
         }
@@ -539,6 +730,7 @@ public class GameManager : MonoBehaviour
         roundWinner = w;
         w.roundsWon++;
         foreach (var t in teams) t.candle.combat.Interrupt();
+        GameAudio.Play(w.roundsWon >= settings.roundsToWin || round >= settings.roundsTotal ? "victoire" : "manche_gagnee", 1f, 0f);
         if (w.roundsWon >= settings.roundsToWin || round >= settings.roundsTotal) { EndMatch(w); return; }
         SetPhase(Phase.RoundOver);
     }
@@ -589,6 +781,7 @@ public class GameManager : MonoBehaviour
     public void OnWaxPicked(WaxBlob blob, Candle c)
     {
         c.Heal(blob.heal);
+        GameAudio.Play("cire");
         Popup(c.Pos, "+" + Mathf.RoundToInt(blob.heal), new Color(1f, 0.95f, 0.7f), 0.9f);
     }
 
