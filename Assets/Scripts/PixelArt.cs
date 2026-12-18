@@ -189,6 +189,17 @@ public static class Pix
         return Finish(key, tw, th, px, border);
     }
 
+    /// <summary>Sprite dessiné pixel par pixel : <paramref name="f"/>(x, y) avec y compté depuis le haut (mis en cache par clé).</summary>
+    public static Sprite Make(string key, int w, int h, Func<int, int, Color32> f)
+    {
+        if (cache.TryGetValue(key, out var cached) && cached != null) return cached;
+        var px = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            px[(h - 1 - y) * w + x] = f(x, y);
+        return Finish(key, w, h, px, default);
+    }
+
     static Sprite Finish(string key, int w, int h, Color32[] px, Vector4 border)
     {
         var tex = new Texture2D(w, h, TextureFormat.RGBA32, false)

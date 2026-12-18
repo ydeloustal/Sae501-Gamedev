@@ -102,10 +102,9 @@ Réglages dans `CombatSettings`, section « Ambiance lumineuse » : `conceptAmbi
 La forêt n'a plus de couleurs d'équipe. Si une texture manque, le jeu
 revient aux formes procédurales.
 
-**But** : la première équipe à **3 manches** gagne (5 manches au plus). Une manche se gagne à **30 points** :
-**éteindre la bougie ennemie** rapporte 1 point (elle se rallume au fond de son camp, loin de l'adversaire, après
-4 s) ; après 1 minute, une zone s'ouvre au centre de la carte ; y rester seul la passe à sa couleur, puis elle
-rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
+**But** : la première équipe à **3 manches** gagne (5 manches au plus). Une manche se gagne en
+**éteignant la bougie ennemie** (élimination, manche gagnée aussitôt) ou à **30 points** : après 1 minute, une zone
+s'ouvre au centre de la carte ; y rester seul la passe à sa couleur, puis elle rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
 Égalité au vote de la carte : une roulette départage.
 
 ## Lancer / tester
@@ -119,7 +118,8 @@ rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle car
   | J3 gauche (B3-B5) | Bleu · Déplacement | Q S D (AZERTY) |
   | J4 droite (B9-B11) | Bleu · Attaque | J K L |
 
-  Debug : `F1` = tout le monde valide (explications / classes / carte), `F5` = nouvelle carte, `F6` = ombres 2D on/off.
+  Debug : `F1` = tout le monde valide (explications / classes / carte), `F2` = bougie bleue éteinte,
+  `F3` = 30 points de zone au rouge, `F5` = nouvelle carte, `F6` = ombres 2D on/off, `Échap` maintenu 1 s = bouton Home.
 - **Build** : menu `Anatidae > Build WebGL`, ou
   `Unity -batchmode -quit -projectPath . -executeMethod WebGLBuilder.Build`.
   Sortie dans `../anatidae/public/meltout/` (sinon `Builds/meltout/`), avec `Deploy/info.json`
@@ -134,7 +134,9 @@ persistante : poser un GameObject avec le composant `GameManager` dans la scène
 ## Contraintes borne respectées
 
 - Manette lue via le Gamepad API (`Assets/Plugins/AnatidaeGamepad.jslib`, DragonRise/0079 prioritaire, relue à chaque frame).
-- 60 s sans appui → `BackToMenu.jslib` (http://localhost:3000). Bouton Home non utilisé.
+- Retour au menu Anatidae par `BackToMenu.jslib` (http://localhost:3000) : après 60 s sans appui, ou bouton blanc Home
+  (axe 0 à -1, lu par `AnatidaeHome` dans `AnatidaeGamepad.jslib`) maintenu 1 s, coupures de l'axe jusqu'à 0,5 s tolérées
+  (`ArcadeMenu`). Le script injecté par Anatidae (3 s, coupures de 0,3 s max) ne suffit pas sous Firefox. Éditeur : Échap = Home.
 - Template `Assets/WebGLTemplates/Anatidae` : canvas plein écran, pas de scrollbar, `cursor: none`, chemins relatifs.
 - Compression WebGL désactivée (le serveur Anatidae n'envoie pas de `Content-Encoding`).
 - iGPU : pas de MSAA/HDR/post-process, ombres 2D seulement pour les 2 bougies + les grandes bougies (désactivables), bougies de décor sans ombre.

@@ -20,5 +20,17 @@ mergeInto(LibraryManager.library, {
       if (b && b.pressed) mask |= (1 << n);
     }
     return mask;
+  },
+
+  // Bouton blanc Home de la table : ce n'est pas un bouton, il remonte comme l'axe 0 à -1 (doc Anatidae).
+  // Même test que /anatidae-back.js : n'importe quelle manette dont l'axe 0 est sous -0.5.
+  AnatidaeHome: function () {
+    if (!navigator.getGamepads) return 0;
+    var pads = navigator.getGamepads();
+    for (var i = 0; i < pads.length; i++) {
+      var p = pads[i];
+      if (p && p.axes && p.axes.length > 0 && p.axes[0] < -0.5) return 1;
+    }
+    return 0;
   }
 });

@@ -61,6 +61,10 @@ public class GameManager : MonoBehaviour
     public int round = 1;
     /// <summary>Vainqueur de la dernière manche (null = aucun).</summary>
     public Team roundWinner;
+    /// <summary>Comment la dernière manche a été gagnée (affiché à la fin de la manche).</summary>
+    public string roundReason = "";
+    /// <summary>Équipe qui vient d'éteindre l'ennemi : la manche se termine à l'image suivante, une fois le coup fini.</summary>
+    Team killWinner;
     public Team[] teams;
     public PlayerSlot[] seats;
     /// <summary>Choix de classe (index dans MoverClass ou FighterClass selon le rôle de la place) et validation.</summary>
@@ -503,6 +507,9 @@ public class GameManager : MonoBehaviour
             ConceptLighting.SetShadows(settings.shadows);
             Debug.Log("Ombres 2D : " + settings.shadows);
         }
+        // Tests des règles de manche : F2 éteint la bougie bleue (élimination), F3 donne les points de zone au rouge
+        if (Playing && Input.GetKeyDown(KeyCode.F2) && !teams[0].candle.dead) teams[0].candle.Damage(9999f);
+        if (Playing && Input.GetKeyDown(KeyCode.F3)) teams[1].score = settings.scoreToWin;
 #endif
     }
 
@@ -653,6 +660,7 @@ public class GameManager : MonoBehaviour
 
     void UpdateMatch()
     {
+        if (killWinner != null) { var k = killWinner; killWinner = null; EndRound(k, "ÉLIMINATION"); return; }
         float dt = Time.deltaTime;
         roundTime += dt;
 
@@ -687,18 +695,19 @@ public class GameManager : MonoBehaviour
         }
 
         foreach (var t in teams)
-            if (t.score >= settings.scoreToWin) { EndRound(t); return; }
+            if (t.score >= settings.scoreToWin) { EndRound(t, $"{settings.scoreToWin:0} POINTS DE ZONE"); return; }
     }
 
-    /// <summary>Une bougie s'est éteinte : l'autre équipe marque un point, la bougie se rallume dans son camp.</summary>
+    /// <summary>Une bougie s'est éteinte : l'autre équipe a éliminé l'adversaire et gagne la manche aussitôt.</summary>
     public void OnCandleKilled(Candle victim)
     {
         if (!Playing) return;
         var t = OtherTeam(victim.team);
+        if (killWinner != null) return;   // les deux bougies éteintes dans la même image : la première compte
         t.kills++;
-        t.score = Mathf.Min(settings.scoreToWin, t.score + settings.killPoints);
-        hud.Announce($"{t.name} ÉTEINT {victim.team.name} : +{settings.killPoints:0} POINT", t.color);
-        // La victoire à scoreToWin est vérifiée dans UpdateMatch
+        hud.Announce($"{t.name} ÉTEINT {victim.team.name} !", t.color);
+        // Pas de fin de manche ici : on est au milieu du coup qui a tué (CandleCombat), qui doit pouvoir se terminer
+        killWinner = t;
     }
 
     /// <summary>
@@ -725,9 +734,10 @@ public class GameManager : MonoBehaviour
         return best;
     }
 
-    void EndRound(Team w)
+    void EndRound(Team w, string reason)
     {
         roundWinner = w;
+        roundReason = reason;
         w.roundsWon++;
         foreach (var t in teams) t.candle.combat.Interrupt();
         GameAudio.Play(w.roundsWon >= settings.roundsToWin || round >= settings.roundsTotal ? "victoire" : "manche_gagnee", 1f, 0f);

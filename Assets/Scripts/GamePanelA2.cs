@@ -179,7 +179,7 @@ public class GamePanelA2
             overlay.SetActive(true);
             overBig.text = "BOUGIE ÉTEINTE";
             overBig.color = pal.main;
-            overSmall.text = $"Rallumage au fond du camp dans {Mathf.CeilToInt(Mathf.Max(0f, c.respawnTimer))} s";
+            overSmall.text = "Manche perdue";
         }
         else if (c.Stunned)
         {
