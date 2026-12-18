@@ -18,14 +18,18 @@ public class ArcadeInput : MonoBehaviour
     public static float LastInputTime;
     public static bool AnyHeld { get; private set; }
     public static bool AnyDown { get; private set; }
+    /// <summary>Bouton blanc Home (axe 0 à -1), lu brut à chaque frame : il peut clignoter pendant l'appui (cf. ArcadeMenu).</summary>
+    public static bool HomeHeld { get; private set; }
 
 #if UNITY_WEBGL && !UNITY_EDITOR
     [DllImport("__Internal")] static extern int AnatidaeButtons();
+    [DllImport("__Internal")] static extern int AnatidaeHome();
 #endif
 
 #if UNITY_EDITOR
     /// <summary>Tests automatisés (éditeur) : boutons maintenus simulés, bit N = BN.</summary>
     public static int SimulatedMask;
+    public static bool SimulatedHome;
 #endif
 
 #if UNITY_EDITOR || UNITY_WEBGL
@@ -61,10 +65,12 @@ public class ArcadeInput : MonoBehaviour
         mask = AnatidaeButtons();
         for (int n = 0; n < Count; n++)
             if (Input.GetKey(keys[n])) mask |= 1 << n;
+        HomeHeld = AnatidaeHome() != 0;
 #elif UNITY_EDITOR
         mask = SimulatedMask;
         for (int n = 0; n < Count; n++)
             if (Input.GetKey(keys[n]) || Input.GetKey(KeyCode.JoystickButton0 + n)) mask |= 1 << n;
+        HomeHeld = SimulatedHome || Input.GetKey(KeyCode.Escape);   // Échap = bouton Home (comme dans le menu Anatidae)
 #endif
         AnyHeld = false;
         AnyDown = false;

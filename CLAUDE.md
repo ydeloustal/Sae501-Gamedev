@@ -48,7 +48,7 @@ navigator.getGamepads()[0].axes[0] < -0.5
 
 Il n'a pas de numéro `B…` et ne fait partie d'aucun trio de jeu.
 
-Anatidae gère déjà le retour au menu : maintenir le bouton blanc pendant 3 secondes ramène au menu dans tous les jeux, grâce au script injecté automatiquement `/anatidae-back.js`. Le jeu ne doit donc rien implémenter pour ce retour et ne doit pas utiliser le bouton Home pour une autre action, comme la pause.
+Anatidae injecte un retour au menu (`/anatidae-back.js`, bouton blanc maintenu 3 secondes), mais sous Firefox les coupures de l'axe pendant l'appui remettent son compteur à zéro et la redirection n'arrive pas. Meltout gère donc lui-même ce retour (doc Anatidae : appui de 1,5 s au plus) : `ArcadeMenu` appelle `BackToMenu` après 1 s d'appui, en tolérant des coupures jusqu'à 0,5 s. Le jeu ne doit pas utiliser le bouton Home pour une autre action, comme la pause.
 
 Sous Firefox, la valeur de l'axe peut clignoter pendant l'appui. Si le jeu lit cet axe, il doit tolérer de brèves interruptions.
 
