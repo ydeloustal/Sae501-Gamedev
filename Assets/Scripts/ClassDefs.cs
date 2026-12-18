@@ -3,17 +3,31 @@ using UnityEngine;
 public enum MoverClass { Tank, Magicien, Bandit }
 public enum FighterClass { Guerrier, Mage, Assassin }
 
-/// <summary>Fiche affichée à la sélection : caractéristiques, attaques (G / M / D) et capacité spéciale (G + D).</summary>
+/// <summary>Fiche affichée à la sélection : résumé, jauges, boutons (G / M / D) et capacité spéciale (G + D).</summary>
 public class ClassInfo
 {
-    public string name, icon, profile, stats, special, specialDesc, constraint;
-    public string[] controls;   // gauche, milieu, droite
+    public string name, icon;
+    /// <summary>Deux ou trois mots, sur la carte de la classe.</summary>
+    public string pitch;
+    /// <summary>Une phrase : comment on joue cette classe.</summary>
+    public string profile;
+    /// <summary>Trois jauges sur 5.</summary>
+    public string[] barNames;
+    public int[] bars;
+    /// <summary>Gauche, milieu, droite : « action : effet » ou « action · effet si on maintient ».</summary>
+    public string[] controls;
+    /// <summary>Capacité : nom, effet, quand l'utiliser, risque, rappel très court sous le bouton en jeu.</summary>
+    public string special, specialDesc, specialWhen, constraint, specialHint;
     public Color accent;
 }
 
 public static class Classes
 {
     static CombatSettings S => GameManager.I.settings;
+
+    static readonly string[] MoverBars = { "VIE", "VITESSE", "ROTATION" };
+    static readonly string[] FighterBars = { "DÉGÂTS", "CADENCE", "PORTÉE" };
+    static readonly string[] MoverControls = { "Tourner à gauche", "Avancer : maintenir, la bougie va vers sa flèche", "Tourner à droite" };
 
     public static ClassInfo Mover(MoverClass c)
     {
@@ -23,36 +37,34 @@ public static class Classes
                 return new ClassInfo
                 {
                     name = "TANK", icon = "tank", accent = new Color(0.7f, 0.75f, 0.8f),
-                    profile = "Résistant, mais moins mobile.",
-                    stats = $"PV max {S.tankHp:0}  ·  ne fond pas sous {S.tankMinHp:0} PV  ·  vitesse -15 %  ·  rotation -15 %",
-                    controls = new[] { "Tourner à gauche", "Avancer", "Tourner à droite" },
-                    special = "DASH DÉFENSIF",
-                    specialDesc = "Dash immunisé vers l'avant. Mur fissuré : démoli d'un coup, dash rechargé. " +
-                                  $"Ennemi percuté : projeté ; s'il s'écrase contre un mur, étourdi {S.tankRamWallStun:0} s et -{S.tankRamWallDamage:0} PV.",
-                    constraint = $"Poussé pendant le dash : étourdi {S.tankPushedStun:0} s.",
+                    pitch = "Solide, mais lent", profile = "Encaisse les coups et fonce dans l'ennemi.",
+                    barNames = MoverBars, bars = new[] { 5, 2, 2 }, controls = MoverControls,
+                    special = "DASH DÉFENSIF", specialHint = "Fonce et projette",
+                    specialDesc = $"Vous foncez tout droit, sans prendre de dégâts. L'ennemi touché est projeté ; s'il tape un mur, il perd {S.tankRamWallDamage:0} PV et reste étourdi {S.tankRamWallStun:0} s.",
+                    specialWhen = "l'ennemi est juste devant vous, ou un mur de cire vous bloque (il casse d'un coup).",
+                    constraint = $"si on vous pousse pendant le dash, vous êtes étourdi {S.tankPushedStun:0} s.",
                 };
             case MoverClass.Magicien:
                 return new ClassInfo
                 {
                     name = "MAGICIEN", icon = "star", accent = new Color(0.75f, 0.55f, 1f),
-                    profile = "Contrôle et mobilité imprévisible.",
-                    stats = $"PV max {S.magHp:0}  ·  ne fond pas sous {S.magMinHp:0} PV",
-                    controls = new[] { "Tourner à gauche", "Avancer", "Tourner à droite" },
-                    special = "TÉLÉPORTATION",
-                    specialDesc = $"Un éclair tombe sur vous : l'ennemi qui touche la petite zone est étourdi {S.magZoneStun:0} s. " +
-                                  $"Après {S.magChargeTime:0} s de charge, téléportation loin de l'ennemi, en le gardant en vue.",
-                    constraint = $"Poussé pendant la charge : étourdi {S.magPushedStun:0} s.",
+                    pitch = "Fragile, se téléporte", profile = "Piège l'ennemi qui s'approche, puis disparaît.",
+                    barNames = MoverBars, bars = new[] { 2, 3, 3 }, controls = MoverControls,
+                    special = "TÉLÉPORTATION", specialHint = "Piège, puis s'enfuit",
+                    specialDesc = $"Un cercle électrique se pose sur vous : l'ennemi qui y entre est étourdi {S.magZoneStun:0} s. Après {S.magChargeTime:0} s sans bouger, vous êtes téléporté loin de lui.",
+                    specialWhen = "l'ennemi vous colle, ou il vous reste peu de vie.",
+                    constraint = $"si on vous pousse pendant l'attente, c'est raté et vous êtes étourdi {S.magPushedStun:0} s.",
                 };
             default:
                 return new ClassInfo
                 {
                     name = "BANDIT", icon = "mask", accent = new Color(0.95f, 0.45f, 0.35f),
-                    profile = "Très rapide, mais fragile.",
-                    stats = $"PV max {S.banditHp:0}  ·  ne fond pas sous {S.banditMinHp:0} PV  ·  vitesse +30 %",
-                    controls = new[] { "Tourner à gauche", "Avancer", "Tourner à droite" },
-                    special = "DASH D'ASSASSINAT",
-                    specialDesc = $"Ennemi à moyenne distance et aucun mur entre vous : après {S.banditDashDelay:0} s de préparation, dash éclair dans son dos, tourné vers son dos.",
-                    constraint = $"Poussé pendant la préparation ou le dash : étourdi {S.banditPushedStun:0} s.",
+                    pitch = "Très rapide, fragile", profile = "Tourne autour de l'ennemi et passe dans son dos.",
+                    barNames = MoverBars, bars = new[] { 2, 5, 3 }, controls = MoverControls,
+                    special = "DASH DANS LE DOS", specialHint = "Passe derrière lui",
+                    specialDesc = $"Après {S.banditDashDelay:0} s de préparation, vous filez d'un coup derrière l'ennemi, tourné vers son dos : votre coéquipier n'a plus qu'à frapper.",
+                    specialWhen = "l'ennemi est à moyenne distance, sans mur entre vous.",
+                    constraint = $"si on vous pousse pendant la préparation, vous êtes étourdi {S.banditPushedStun:0} s.",
                 };
         }
     }
@@ -65,38 +77,40 @@ public static class Classes
                 return new ClassInfo
                 {
                     name = "GUERRIER", icon = "axe", accent = new Color(0.95f, 0.6f, 0.3f),
-                    profile = "Attaque lente, gros dégâts.",
-                    stats = $"1 coup / {S.axe.Total:0.0} s  ·  {S.axe.damage:0} dégâts  ·  portée moyenne",
-                    controls = new[] { "Coup de pied : pousse l'ennemi", "Bouclier (maintenir) : protège l'avant",
-                                       $"Coup de hache · maintenir {S.warChargeTime:0.#} s : tourbillon {S.warSpinDamage:0} dégâts autour de soi" },
-                    special = "RAGE",
-                    specialDesc = $"{S.warBoostTime:0} s : vitesse +25 %, {S.warBoostDamage:0} dégâts, 1 coup / {S.warBoostCycle:0.0} s.",
+                    pitch = "Lent, frappe fort", profile = "Bloque avec son bouclier, puis donne de gros coups.",
+                    barNames = FighterBars, bars = new[] { 5, 2, 3 },
+                    controls = new[] { "Coup de pied : pousse l'ennemi et casse son bouclier", "Bouclier : maintenir, protège devant (pas pendant une charge)",
+                                       $"Hache ({S.axe.damage:0} dégâts) · Maintenir {S.warChargeTime:0.#} s puis relâcher : tourbillon, {S.warSpinDamage:0} dégâts tout autour" },
+                    special = "RAGE", specialHint = "Plus fort, plus vite",
+                    specialDesc = $"Pendant {S.warBoostTime:0} s, la bougie va 25 % plus vite et vos coups de hache sont plus rapides et plus forts ({S.warBoostDamage:0} dégâts au lieu de {S.axe.damage:0}).",
+                    specialWhen = "vous arrivez au contact, juste avant de frapper.",
                     constraint = "",
                 };
             case FighterClass.Mage:
                 return new ClassInfo
                 {
                     name = "MAGE", icon = "hat", accent = new Color(0.45f, 0.6f, 1f),
-                    profile = "Attaque à distance.",
-                    stats = $"Boule de feu : {S.fireballDamage:0} dégâts, 1 / {S.fireballCycle:0.0} s (enflamme les arbres)",
-                    controls = new[] { "Rafale de vent : pousse l'ennemi", "Bourrasque : bond en arrière",
-                                       $"Boule de feu · maintenir {S.mageChargeTime:0.#} s : grosse boule de feu {S.bigFireballDamage:0} dégâts" },
-                    special = "FOUDRE",
-                    specialDesc = $"Visée de {S.boltWindup:0.#} s (un trait montre la trajectoire, la rotation ralentit), puis rayon droit devant : l'ennemi touché est étourdi {S.boltStun:0} s.",
-                    constraint = "",
+                    pitch = "Attaque de loin", profile = "Tire de loin et repousse ceux qui approchent.",
+                    barNames = FighterBars, bars = new[] { 3, 3, 5 },
+                    controls = new[] { "Rafale de vent : pousse l'ennemi", "Bourrasque : bond en arrière pour s'éloigner",
+                                       $"Boule de feu ({S.fireballDamage:0} dégâts) · Maintenir {S.mageChargeTime:0.#} s puis relâcher : grosse boule, {S.bigFireballDamage:0} dégâts" },
+                    special = "FOUDRE", specialHint = $"Étourdit {S.boltStun:0} s",
+                    specialDesc = $"Un trait jaune montre la visée pendant {S.boltWindup:0.#} s, puis un éclair traverse toute la carte, jusqu'au premier mur. L'ennemi touché est étourdi {S.boltStun:0} s.",
+                    specialWhen = "l'ennemi est en face de vous, même très loin. Frappez-le pendant qu'il est étourdi.",
+                    constraint = "l'éclair ne fait pas de dégâts et la bougie tourne moins vite en visant.",
                 };
             default:
                 return new ClassInfo
                 {
                     name = "ASSASSIN", icon = "dagger", accent = new Color(0.65f, 0.9f, 0.55f),
-                    profile = "Attaque rapide à courte distance.",
-                    stats = $"1 coup / {S.dagger.Total:0.0} s  ·  {S.dagger.damage:0} dégâts  ·  portée -20 %  ·  dans le dos +50 %  ·  rotation +10 %",
-                    controls = new[] { $"Coup bas : pousse l'ennemi (dans le dos : étourdi {S.lowBlowBackStun:0} s)",  $"Contre ({S.parryWindow:0.#} s) : annule une attaque, prochain coup x2",
-                                       $"Coup de dague · maintenir {S.assChargeTime:0.#} s : bond en avant, {S.assLeapDamage:0} dégâts" },
-                    special = "MARQUE",
-                    specialDesc = $"Coup devant vous. S'il touche, pendant {S.markDuration:0} s l'ennemi prend +50 % de vos dégâts " +
-                                  "et vous vous soignez de 50 % des dégâts infligés.",
-                    constraint = "",
+                    pitch = "Coups très rapides", profile = "Enchaîne les petits coups ; dans le dos, ils font 50 % de plus.",
+                    barNames = FighterBars, bars = new[] { 2, 5, 1 },
+                    controls = new[] { $"Coup bas : pousse l'ennemi (dans le dos : étourdi {S.lowBlowBackStun:0} s)", "Contre : juste avant un coup, l'annule ; votre prochain coup fait x2",
+                                       $"Dague ({S.dagger.damage:0} dégâts) · Maintenir {S.assChargeTime:0.#} s puis relâcher : bond en avant, {S.assLeapDamage:0} dégâts" },
+                    special = "MARQUE", specialHint = "Vole la vie",
+                    specialDesc = $"Un coup court devant vous. S'il touche, l'ennemi est marqué {S.markDuration:0} s : vos coups font 50 % de plus et vous rendent la moitié des dégâts en vie.",
+                    specialWhen = "vous êtes collé à l'ennemi, puis enchaînez les coups de dague.",
+                    constraint = "si le coup rate, la capacité est perdue.",
                 };
         }
     }

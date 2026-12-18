@@ -109,7 +109,7 @@ public class MagicZone : MonoBehaviour
         l.color = new Color(0.75f, 0.6f, 1f);
         l.intensity = 0.9f;
         l.pointLightOuterRadius = r * 2.2f;
-        l.shadowsEnabled = false;
+        ConceptLighting.BlockByWalls(l);
     }
 
     void Update()
@@ -172,7 +172,7 @@ public class BoltFx : MonoBehaviour
         l2.color = c;
         l2.intensity = 1.2f;
         l2.pointLightOuterRadius = 2.5f;
-        l2.shadowsEnabled = false;
+        ConceptLighting.BlockByWalls(l2);
     }
 
     void Update()
@@ -191,6 +191,7 @@ public class Fireball : MonoBehaviour
     Vector2 vel;
     float range, damage, travelled, radius;
     SpriteRenderer core;
+    float emberTimer, smokeTimer;
     static readonly List<Collider2D> hits = new();
 
     static CombatSettings S => GameManager.I.settings;
@@ -204,14 +205,15 @@ public class Fireball : MonoBehaviour
         f.vel = dir.normalized * S.fireballSpeed;
         f.range = S.fireballRange;
         f.damage = damage;
-        Shapes.Sprite(f.transform, "Glow", Shapes.Glow, new Color(1f, 0.5f, 0.1f, 0.7f), 18, false, default, f.radius * 4.5f);
-        f.core = Shapes.Sprite(f.transform, "Core", Shapes.Circle, new Color(1f, 0.85f, 0.4f), 19, false, default, f.radius * 2f);
+        Shapes.GlowSprite(f.transform, "Glow", new Color(1f, 0.45f, 0.12f, 0.85f), 18, default, f.radius * 7f);
+        f.core = Shapes.GlowSprite(f.transform, "Core", new Color(1f, 0.7f, 0.28f), 19, default, f.radius * 4f);
+        Shapes.Sprite(f.transform, "Heart", Shapes.Circle, new Color(1f, 0.95f, 0.78f), 19, false, default, f.radius * 0.95f);
         var l = f.gameObject.AddComponent<Light2D>();
         l.lightType = Light2D.LightType.Point;
         l.color = new Color(1f, 0.55f, 0.2f);
-        l.intensity = 1.1f;
-        l.pointLightOuterRadius = 2.2f + f.radius * 2f;
-        l.shadowsEnabled = false;
+        l.intensity = 1.4f;
+        l.pointLightOuterRadius = 3f + f.radius * 3f;
+        ConceptLighting.BlockByWalls(l);
     }
 
     void Update()
@@ -222,7 +224,8 @@ public class Fireball : MonoBehaviour
         Vector2 p = (Vector2)transform.position + vel * dt;
         travelled += vel.magnitude * dt;
         transform.position = p;
-        core.transform.localScale = Vector3.one * radius * 2f * (0.9f + 0.2f * Mathf.PerlinNoise(Time.time * 10f, 0f));
+        core.transform.localScale = Vector3.one * radius * 4f * (0.8f + 0.4f * Mathf.PerlinNoise(Time.time * 14f, 0f));
+        Trail(dt, p);
 
         var enemy = gm.OtherTeam(owner.team).candle;
         if (enemy.Targetable && (enemy.Pos - p).magnitude < S.radius + radius)
@@ -245,14 +248,41 @@ public class Fireball : MonoBehaviour
         if (travelled >= range) Explode();
     }
 
+    /// <summary>Sillage : braises qui retombent derrière la boule, puis un peu de fumée. Plus dense pour la grosse boule de feu.</summary>
+    void Trail(float dt, Vector2 p)
+    {
+        Vector2 back = -vel.normalized, side = new Vector2(-back.y, back.x);
+        emberTimer -= dt;
+        smokeTimer -= dt;
+        if (emberTimer <= 0f)
+        {
+            // réparties sur la distance parcourue : le sillage reste continu même à bas FPS
+            float step = radius > S.fireballRadius ? 0.008f : 0.014f;
+            int n = Mathf.Clamp(Mathf.CeilToInt(-emberTimer / step), 1, 6);
+            emberTimer = step;
+            for (int i = 0; i < n; i++)
+                Fx.Spark(p + back * (radius * 0.5f + vel.magnitude * dt * i / n) + side * Random.Range(-radius, radius) * 0.8f, back * Random.Range(0.5f, 2.5f) + side * Random.Range(-0.9f, 0.9f),
+                         Random.Range(0.25f, 0.55f), radius * Random.Range(0.7f, 1.5f), Color.Lerp(new Color(1f, 0.28f, 0.06f), new Color(1f, 0.8f, 0.35f), Random.value), 17);
+        }
+        if (smokeTimer <= 0f)
+        {
+            smokeTimer = 0.05f;
+            Fx.Smoke(p + back * radius, back * 0.5f, 0.6f, radius * 1.2f, radius * 3.5f, new Color(0.5f, 0.45f, 0.42f, 0.35f));
+        }
+    }
+
     void Explode()
     {
-        for (int i = 0; i < 5; i++)
-        {
-            var s = Shapes.Sprite(null, "Spark", Shapes.Circle, new Color(1f, 0.6f, 0.2f), 18, false,
-                (Vector2)transform.position + Random.insideUnitCircle * 0.3f, Random.Range(0.08f, 0.16f));
-            Destroy(s.gameObject, 0.25f);
-        }
+        Vector2 p = transform.position;
+        bool big = radius > S.fireballRadius;
+        GameAudio.Play("explosion", big ? 1f : 0.65f, 0.08f, big ? 0.85f : 1.1f);
+        float k = big ? 1.5f : 1f;
+        Fx.Burst(p, new Color(1f, 0.55f, 0.18f), big ? 26 : 16, 6f * k, 0.34f * k, 0.5f);
+        Fx.Burst(p, new Color(1f, 0.88f, 0.55f), big ? 10 : 6, 3f * k, 0.45f * k, 0.25f);
+        Fx.Ring(p, radius * 2f, radius * 2f + 1.8f * k, 0.28f, new Color(1f, 0.6f, 0.25f, 0.8f));
+        for (int i = 0; i < (big ? 6 : 4); i++)
+            Fx.Smoke(p + Random.insideUnitCircle * 0.25f, Random.insideUnitCircle * 1.2f, Random.Range(0.6f, 1f), 0.5f * k, 1.3f * k, new Color(0.45f, 0.4f, 0.38f, 0.45f));
+        Fx.Flash(p, new Color(1f, 0.5f, 0.2f), 2.2f * k, 4.5f * k, 0.28f);
         Destroy(gameObject);
     }
 }

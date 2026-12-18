@@ -1,12 +1,25 @@
 # MeltOut (refonte de ProtoSae)
 
-Combat 2 contre 2 en manches (kills + zone à capturer) pour la table cocktail Anatidae (Unity 6000.7 LTS, URP 2D, WebGL).
+Combat 2 contre 2 (ou 2 joueurs contre l'ordinateur) en manches (kills + zone à capturer) pour la table cocktail Anatidae (Unity 6000.7 LTS, URP 2D, WebGL).
 Tout le monde est construit par code au lancement (`GameManager`), aucune scène à éditer.
 
 ## Déroulé
 
-Titre → **choix des classes** (chaque joueur : Gauche/Droite = choisir, Milieu = valider) →
+Titre → **mode** (4 joueurs, ou 2 joueurs contre l'IA) → **explications** (une fois par session) → **choix des classes** (chaque joueur : Gauche/Droite = choisir, Milieu = valider) →
 **vote de la carte** (même commandes ; majorité, égalité = tirage au sort) → décompte → partie.
+
+**Mode 2 joueurs contre l'IA** : les joueurs sont l'équipe qui valide ce mode (J1 + J2 ou J3 + J4, face à face). L'autre équipe a
+4 secondes pour appuyer sur un bouton et passer en 2 contre 2. L'IA (`AIPlayer.cs`) presse les boutons virtuels de ses deux places :
+mêmes règles, recharges et vitesses que les joueurs. Ses classes sont tirées au hasard. Sa force se règle dans `CombatSettings`,
+section « Adversaire IA » : `aiReaction`, `aiDefend`, `aiAimError`, `aiAttackPause`.
+
+**Explications** (`BriefingPanel.cs`) : trois pages par joueur. 1) Qui déplace et qui attaque, en essayant ses 3 boutons.
+2) La capacité spéciale, en appuyant sur Gauche + Droite. 3) Comment gagner. Une revanche ne les remontre pas.
+
+**Aide en jeu** : le rôle de chacun est rappelé pendant le décompte et sur son panneau. Un bandeau dit quoi faire avec la zone,
+avec la jauge de capture. Avant l'ouverture, les points autour de la zone servent d'horloge ; ensuite, une flèche dorée la montre
+à chaque bougie. Chaque fiche de classe contient une démonstration animée de la capacité (`SpecialDemo.cs`).
+Une capacité refusée dit pourquoi (recharge, ennemi trop loin…).
 
 ## Classes
 
@@ -21,8 +34,8 @@ Gauche + Droite enfoncés ensemble = capacité spéciale de la classe. Attaque :
 
 | Attaque | Gauche | Milieu | Droite (maintenir = charger) | Capacité |
 |---|---|---|---|---|
-| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit) | Hache 13 dégâts / 1,3 s · chargée 1 s : tourbillon autour de soi, 15 dégâts | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
-| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu (plus grosse) · chargée 1 s : grosse boule de feu, 15 dégâts | Foudre : 0,5 s de visée (trait affiché, rotation ralentie), puis rayon qui étourdit 3 s |
+| Guerrier (cornes, hache) | Coup de pied (poussée) | Bouclier avant (ralentit, impossible pendant une charge) | Hache 13 dégâts / 1,3 s · chargée 1 s : tourbillon autour de soi, 15 dégâts (ne fait pas tomber de cire ; aucun soin pendant la charge) | Rage 5 s : vitesse +25 %, 18 dégâts, 1 coup/s |
+| Mage (chapeau pointu) | Rafale de vent (poussée longue) | Bourrasque (bond arrière) | Boule de feu (plus grosse) · chargée 1 s : grosse boule de feu, 15 dégâts | Foudre : 0,5 s de visée (trait affiché, rotation ralentie), puis rayon sans limite de distance (jusqu'au premier mur ou arbre) qui étourdit 3 s |
 | Assassin (capuche, dague) | Coup bas (poussée, recharge 3 s ; dans le dos : étourdit 1 s) | Contre 0,3 s (annule une attaque, coup suivant x2, ralentit) | Dague 7 dégâts / 0,3 s, -20 % portée, +50 % dans le dos, rotation de la bougie +10 % · chargée 1,5 s : bond en avant (distance moyenne), 10 dégâts à l'ennemi touché | Marque 5 s : +50 % de dégâts reçus, vol de vie 50 % |
 
 ## Cartes
@@ -63,12 +76,33 @@ règle leur import (filtre Point, sans compression ni mipmaps).
 - Murs du labyrinthe : une couche de lierre (côté bleu) et de taches (côté rouge) est posée au pixel d'art avec la règle de bruit du concept. De la végétation pousse au pied des murs.
 - Halos additifs (`GlowAdditive.shader`), vacillement (`LightFlicker.cs`), particules (`AmbientMotes.cs`) et vignette au profil du concept.
 
-Réglages dans `CombatSettings`, section « Ambiance lumineuse » : `conceptAmbient` (0,4), `conceptExposure` (1,45), `glowStrength`, `vignetteStrength` et `ambientMotes`.
+- Lumière et murs (labyrinthe) : la lumière éclaire la moitié du mur tournée vers elle et s'arrête à son axe.
+  - Lumières fixes (torches, bougies, portails, zone) : `BakedWalls.cs` calcule une seule fois, dans un masque, ce que les murs cachent. Le masque est refait quand un mur proche est détruit. Aucune ombre 2D à calculer en continu.
+  - Lumières mobiles (joueurs, boules de feu, éclairs) : ombres 2D d'URP, portées par l'axe des murs (`Maze.BuildWallCores`).
+  - Halos : `WallGlow.cs` les découpe pour qu'ils ne débordent pas dans le couloir voisin.
+- Torches : elles sont réparties le long des murs, le plus loin possible les unes des autres (`mazeTorchesPerSide`, `mazeCandlesPerSide`).
+- Sol des murs destructibles : cire coulée et gravats (`sol_cire_gravats_1..3`), générés par `maps_V2/scripts/generate-breakable-floor.js` (dossier de travail, hors dépôt).
+
+**Effets d'action** (`Fx.cs`, réserve fixe de particules) :
+- boule de feu : départ de flamme, sillage de braises et de fumée, explosion ;
+- attaque chargée : étincelles aspirées pendant la charge, éclat quand elle est prête, puis clignotement du personnage ;
+- coups reçus, blocage, contre, tourbillon, bourrasque, dash et bond ; éclats et poussière des murs détruits ;
+- portails : poussière aspirée en spirale, gerbe et anneau au passage d'une bougie ;
+- fumée légère derrière une bougie qui avance (`moveSmoke`).
+
+**Son** (`GameAudio.cs`) : une musique pour le menu et une par carte, une ambiance par carte, des percussions en plus quand la zone est ouverte, et un
+effet par action. Les fichiers sont dans `Assets/Resources/Audio/{Music,Sfx}` et sont générés par `node Tools/generate-audio.js`
+(synthèse, aucun échantillon externe, donc aucun droit à demander). Pour mettre un vrai son, remplacer le fichier en gardant son nom ;
+pour une musique, garder 40 s de boucle + 4 s de résonance. Volumes dans `CombatSettings` : `musicVolume`, `ambienceVolume`, `sfxVolume`.
+Firefox peut bloquer le son tant que la page n'a reçu ni clic ni touche de clavier : à vérifier sur la borne
+(préférence `media.autoplay.default` = 0 si besoin).
+
+Réglages dans `CombatSettings`, section « Ambiance lumineuse » : `conceptAmbient` (0,4), `conceptExposure` (1,45), `lightPower` (1,25 : puissance des lumières), `lightSpread` (2 : portée de toutes les lumières du décor, des bougies et de la zone ; 1 = rayons du concept), `glowStrength`, `vignetteStrength` et `ambientMotes`.
 
 La forêt n'a plus de couleurs d'équipe. Si une texture manque, le jeu
 revient aux formes procédurales.
 
-**But** : partie en 3 manches, la première équipe à 2 manches gagne. Une manche se gagne à **30 points** :
+**But** : la première équipe à **3 manches** gagne (5 manches au plus). Une manche se gagne à **30 points** :
 **éteindre la bougie ennemie** rapporte 1 point (elle se rallume au fond de son camp, loin de l'adversaire, après
 4 s) ; après 1 minute, une zone s'ouvre au centre de la carte ; y rester seul la passe à sa couleur, puis elle
 rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle carte (même type).
@@ -76,7 +110,7 @@ rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle car
 
 ## Lancer / tester
 
-- **Éditeur** : ouvrir `Assets/Scenes/SampleScene.unity` → Play. Clavier de secours (éditeur uniquement) :
+- **Éditeur** : ouvrir `Assets/Scenes/SampleScene.unity` → Play. Clavier de secours (éditeur et builds WebGL) :
 
   | Place | Équipe / rôle | Touches |
   |---|---|---|
@@ -85,7 +119,7 @@ rapporte 1 point par seconde. Chaque manche repart de zéro sur une nouvelle car
   | J3 gauche (B3-B5) | Bleu · Déplacement | Q S D (AZERTY) |
   | J4 droite (B9-B11) | Bleu · Attaque | J K L |
 
-  Debug : `F1` = tout le monde valide (classes / carte), `F5` = nouvelle carte, `F6` = ombres 2D on/off.
+  Debug : `F1` = tout le monde valide (explications / classes / carte), `F5` = nouvelle carte, `F6` = ombres 2D on/off.
 - **Build** : menu `Anatidae > Build WebGL`, ou
   `Unity -batchmode -quit -projectPath . -executeMethod WebGLBuilder.Build`.
   Sortie dans `../anatidae/public/meltout/` (sinon `Builds/meltout/`), avec `Deploy/info.json`
