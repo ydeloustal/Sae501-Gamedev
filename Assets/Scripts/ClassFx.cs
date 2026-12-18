@@ -238,7 +238,7 @@ public class Fireball : MonoBehaviour
         {
             if (c.isTrigger || c.attachedRigidbody != null) continue;
             c.GetComponent<BreakableWall>()?.Hit(1);
-            c.GetComponentInParent<Tree>()?.Ignite();
+            c.GetComponentInParent<ForestTree>()?.Ignite();
             Explode();
             return;
         }

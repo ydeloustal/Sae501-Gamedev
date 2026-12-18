@@ -459,7 +459,7 @@ public class CandleCombat : MonoBehaviour
             var cand = h.collider.GetComponent<Candle>();
             if (cand == enemy) { enemy.ReceiveAttack(c, AttackKind.Bolt, 0f, 0f, c.Pos, false); break; }
             if (cand != null) continue;
-            h.collider.GetComponentInParent<Tree>()?.Ignite();
+            h.collider.GetComponentInParent<ForestTree>()?.Ignite();
             h.collider.GetComponent<BreakableWall>()?.Hit(1);
             break;
         }

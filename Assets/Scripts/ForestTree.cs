@@ -5,7 +5,7 @@ using UnityEngine.Rendering.Universal;
 /// Arbre de la forêt : obstacle. Une frappe lourde (ou n'importe quelle frappe sous Light) l'enflamme :
 /// il brûle quelques secondes (brûle les bougies trop proches), puis il ne reste qu'une souche franchissable.
 /// </summary>
-public class Tree : MonoBehaviour
+public class ForestTree : MonoBehaviour
 {
     float radius, burnTimer, noise;
     bool burning, burnt;

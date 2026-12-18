@@ -649,7 +649,7 @@ public class Maze : MonoBehaviour
             var go = new GameObject("Tree");
             go.transform.SetParent(transform, false);
             go.transform.localPosition = p;
-            go.AddComponent<Tree>().Init(r);
+            go.AddComponent<ForestTree>().Init(r);
         }
     }
 
