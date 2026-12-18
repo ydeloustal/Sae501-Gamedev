@@ -65,7 +65,7 @@ public class ArcadeInput : MonoBehaviour
         mask = AnatidaeButtons();
         for (int n = 0; n < Count; n++)
             if (Input.GetKey(keys[n])) mask |= 1 << n;
-        HomeHeld = AnatidaeHome() != 0;
+        HomeHeld = AnatidaeHome() != 0 || Input.GetKey(KeyCode.Escape);
 #elif UNITY_EDITOR
         mask = SimulatedMask;
         for (int n = 0; n < Count; n++)
